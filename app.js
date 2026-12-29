@@ -96,11 +96,11 @@
   let width = 1;
   let height = 1;
   let dpr = Math.min(window.devicePixelRatio || 1, 2);
-  let worldKey = 'bedroom';
+  let worldKey = 'rooftop';
   let themeKey = 'neon';
   let patternKey = 'four';
   let costumeKey = 'dj';
-  let bpm = 108;
+  let bpm = 122;
   let bassBoost = false;
   let obstaclesEnabled = true;
   let audioPlaying = false;
@@ -657,16 +657,38 @@
     barriers = [
       { x: cx - 260 * scale, y: cy + 28 * scale, h: 64 * scale, dir: 1, speed: 135 * scale, hitCd: 0 },
     ];
-    // Stationary Obstacles & Two Sequential Launch Objectives for Level 1: Bedroom Beats
-    stationaryBlocks = [
-      { x: cx - 125 * scale, y: stages[1].baseY - stages[1].h * 0.5 - 15 * scale, w: 30 * scale, h: 30 * scale, label: 'LP' },
-      { x: cx + 125 * scale, y: stages[1].baseY - stages[1].h * 0.5 - 15 * scale, w: 30 * scale, h: 30 * scale, label: 'LP' },
-    ];
-    objectives = [
-      { id: 0, stageIdx: 3, x: stages[3].x, y: stages[3].baseY - 46 * scale, r: 18, label: '1', done: false },
-      { id: 1, stageIdx: 4, x: stages[4].x, y: stages[4].baseY - 46 * scale, r: 18, label: '2', done: false },
-    ];
-    objectiveStep = 0;
+    // Stationary Obstacles & Objectives per World
+    if (worldKey === 'bedroom') {
+      stationaryBlocks = [
+        { x: cx - 125 * scale, y: stages[1].baseY - stages[1].h * 0.5 - 15 * scale, w: 30 * scale, h: 30 * scale, label: 'LP' },
+        { x: cx + 125 * scale, y: stages[1].baseY - stages[1].h * 0.5 - 15 * scale, w: 30 * scale, h: 30 * scale, label: 'LP' },
+      ];
+      objectives = [
+        { id: 0, stageIdx: 3, x: stages[3].x, y: stages[3].baseY - 46 * scale, r: 18, label: '1', done: false },
+        { id: 1, stageIdx: 4, x: stages[4].x, y: stages[4].baseY - 46 * scale, r: 18, label: '2', done: false },
+      ];
+      objectiveStep = 0;
+    } else if (worldKey === 'rooftop') {
+      stationaryBlocks = [];
+      // Simultaneous collectible stars across illuminated rooftops
+      objectives = [
+        { id: 0, stageIdx: 0, x: stages[0].x, y: stages[0].baseY - 44 * scale, r: 16, label: '★', done: false },
+        { id: 1, stageIdx: 2, x: stages[2].x, y: stages[2].baseY - 44 * scale, r: 16, label: '★', done: false },
+        { id: 2, stageIdx: 5, x: stages[5].x, y: stages[5].baseY - 44 * scale, r: 18, label: '★', done: false },
+      ];
+      objectiveStep = 0;
+      // Moving barrier patrolling the main rooftop deck
+      barriers = [
+        { x: cx - 240 * scale, y: cy + 28 * scale, h: 64 * scale, dir: 1, speed: 150 * scale, hitCd: 0 },
+      ];
+    } else {
+      stationaryBlocks = [];
+      objectives = [];
+      objectiveStep = 0;
+      barriers = [
+        { x: cx - 260 * scale, y: cy + 28 * scale, h: 64 * scale, dir: 1, speed: 135 * scale, hitCd: 0 },
+      ];
+    }
   }
 
   function resize() {
@@ -927,6 +949,13 @@
   });
 
   beatClock.on('phrase4', () => {
+    // Alternating bass patterns in Level 2: Neon Block Party
+    if (worldKey === 'rooftop') {
+      patternKey = patternKey === 'four' ? 'break' : 'four';
+      document.querySelectorAll('[data-pattern]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.pattern === patternKey);
+      });
+    }
     // Every 4-bar musical phrase: celebratory drop burst
     const t = THEMES[themeKey];
     spawnParticles(hero.x, hero.y - 10, t.c, 22, 260);
@@ -1090,6 +1119,25 @@
           spawnReaction(objectiveStep >= 2 ? 'LEVEL CLEAR! ★' : 'OBJ 1 CLEAR!', activeObj.x, activeObj.y - 36, theme.c);
         }
       }
+    } else if (worldKey === 'rooftop') {
+      objectives.forEach((obj) => {
+        if (obj.done) return;
+        if (Math.hypot(hero.x - obj.x, hero.y - obj.y) <= hero.radius + obj.r + 8) {
+          obj.done = true;
+          objectiveStep++;
+          rhythmScore += 350;
+          if (rhythmScoreEl) rhythmScoreEl.textContent = String(rhythmScore);
+          spawnShockwave(obj.x, obj.y, theme.c, 160, 3.5);
+          spawnParticles(obj.x, obj.y, theme.c, 20, 220);
+          const cleared = objectiveStep >= objectives.length;
+          if (cleared) {
+            rhythmScore += 650;
+            if (rhythmScoreEl) rhythmScoreEl.textContent = String(rhythmScore);
+          }
+          playStageChime(cleared ? 2.4 : 1.7);
+          spawnReaction(cleared ? 'ROOFTOP CLEAR! ★' : 'STAR +350!', obj.x, obj.y - 36, theme.c);
+        }
+      });
     }
 
     // Update Soundwave Obstacles (Phase 09)
@@ -2120,7 +2168,7 @@
   }
 
   function drawBedroomObjectives(theme) {
-    if (worldKey !== 'bedroom') return;
+    if (worldKey !== 'bedroom' && worldKey !== 'rooftop') return;
     // Stationary vinyl-crate blocks
     stationaryBlocks.forEach((blk) => {
       ctx.save();
@@ -2139,10 +2187,10 @@
       ctx.restore();
     });
 
-    // Sequential Launch Objective beacons
+    // Sequential Launch Objective beacons (Bedroom) or Simultaneous Stars (Rooftop)
     objectives.forEach((obj, idx) => {
       if (obj.done) return;
-      const isCurrent = idx === objectiveStep;
+      const isCurrent = worldKey === 'rooftop' || idx === objectiveStep;
       const pulse = Math.sin(totalTime * 6) * 4;
       ctx.save();
       ctx.translate(obj.x, obj.y + Math.sin(totalTime * 3 + idx) * 5);
@@ -2604,6 +2652,9 @@
       worldKey = btn.dataset.world;
       if (worldKey === 'bedroom') {
         bpm = 108;
+        patternKey = 'four';
+      } else if (worldKey === 'rooftop') {
+        bpm = 122;
         patternKey = 'four';
       } else {
         bpm = 124;

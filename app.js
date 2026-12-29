@@ -85,6 +85,7 @@
   const audioToggle = document.getElementById('audioToggle');
   const audioIcon = document.getElementById('audioIcon');
   const audioLabel = document.getElementById('audioLabel');
+  const obstaclesBtn = document.getElementById('obstaclesBtn');
   const blastBtn = document.getElementById('blastBtn');
   const bassBoostBtn = document.getElementById('bassBoostBtn');
 
@@ -97,6 +98,7 @@
   let costumeKey = 'dj';
   let bpm = 124;
   let bassBoost = false;
+  let obstaclesEnabled = true;
   let audioPlaying = false;
 
   // Rhythm & energy state
@@ -158,6 +160,9 @@
   let shockwaves = [];
   let reactionPops = [];
   let miniBots = [];
+  let barriers = [];
+  let membranes = [];
+  let hazardZones = [];
   let floatingGlyphs = [];
   let ambientMotes = [];
 
@@ -585,6 +590,22 @@
       { id: 'bot-1', stageIdx: 2, x: stages[2].x, y: stages[2].y - 40, vx: 0, vy: 0, r: 12, accent: 'c', squashX: 1, squashY: 1, stunned: 0 },
       { id: 'bot-2', stageIdx: 5, x: stages[5].x, y: stages[5].y - 36, vx: 0, vy: 0, r: 11, accent: 'a', squashX: 1, squashY: 1, stunned: 0 },
     ];
+
+    // Soundwave Obstacles (Phase 09)
+    // 1. Vibrating Speaker Membranes (acoustic trampolines)
+    membranes = [
+      { x: cx - 195 * scale, y: cy + 12 * scale, w: 62 * scale, h: 12 * scale, bounce: 0 },
+      { x: cx + 195 * scale, y: cy + 12 * scale, w: 62 * scale, h: 12 * scale, bounce: 0 },
+    ];
+    // 2. Travelling Sound Barriers
+    barriers = [
+      { x: cx - 260 * scale, y: cy + 28 * scale, h: 64 * scale, dir: 1, speed: 135 * scale, hitCd: 0 },
+    ];
+    // 3. Hazardous Frequency Zones (telegraph before firing on target beats)
+    hazardZones = [
+      { x: cx - 220 * scale, y: cy - 30 * scale, w: 84 * scale, h: 12 * scale, activeBeat: 2 },
+      { x: cx + 220 * scale, y: cy - 30 * scale, w: 84 * scale, h: 12 * scale, activeBeat: 4 },
+    ];
   }
 
   function resize() {
@@ -975,6 +996,71 @@
         }
       }
       if (sw.alpha <= 0 || sw.r >= sw.maxR) shockwaves.splice(i, 1);
+    }
+
+    // Update Soundwave Obstacles (Phase 09)
+    if (obstaclesEnabled) {
+      const bNum = beatClock.beat + 1;
+      const cx = width * 0.5;
+      const halfSpan = Math.min(width * 0.42, 420);
+
+      // Travelling sound barriers
+      barriers.forEach((bar) => {
+        bar.hitCd = Math.max(0, bar.hitCd - dt);
+        bar.x += bar.dir * bar.speed * (bpm / 124) * dt;
+        if (bar.x > cx + halfSpan) {
+          bar.x = cx + halfSpan;
+          bar.dir = -1;
+        } else if (bar.x < cx - halfSpan) {
+          bar.x = cx - halfSpan;
+          bar.dir = 1;
+        }
+        // Playful knockback if hero hits barrier
+        if (bar.hitCd <= 0 && Math.abs(hero.x - bar.x) < hero.radius + 7 && Math.abs(hero.y - bar.y) < bar.h * 0.5 + hero.radius * 0.6) {
+          bar.hitCd = 0.5;
+          hero.vx = bar.dir * 340;
+          hero.vy = -290;
+          hero.grounded = false;
+          hero.mood = 'dizzy';
+          hero.moodTimer = 0.42;
+          applySquash(1.36, 0.68, 2.2, -3.0);
+          updateSyncStreak(false);
+          spawnParticles(hero.x, hero.y, theme.a, 10, 180);
+          spawnReaction('ZAP!', hero.x, hero.y - 36, theme.a);
+        }
+      });
+
+      // Vibrating speaker membranes (trampolines)
+      membranes.forEach((m) => {
+        m.bounce = Math.max(0, m.bounce - dt * 5);
+        if (hero.vy >= 0 && Math.abs(hero.x - m.x) < m.w * 0.5 + hero.radius * 0.4 && Math.abs(hero.y + hero.radius - m.y) < 16) {
+          m.bounce = 1;
+          hero.vy = -650;
+          hero.grounded = false;
+          applySquash(0.68, 1.48, -2.5, 4.0);
+          hero.mood = 'hype';
+          hero.moodTimer = 0.45;
+          spawnShockwave(m.x, m.y, theme.c, 95, 2.5);
+          spawnParticles(m.x, m.y, theme.c, 12, 180);
+          spawnReaction('BOING!', m.x, m.y - 26, theme.c);
+          playStageChime(1.6);
+        }
+      });
+
+      // Hazardous frequency zones (knock back when active on target beat)
+      hazardZones.forEach((hz) => {
+        const active = bNum === hz.activeBeat && beatClock.beatPhase < 0.72;
+        if (active && Math.abs(hero.x - hz.x) < hz.w * 0.5 + hero.radius * 0.5 && Math.abs(hero.y - hz.y) < hz.h + hero.radius) {
+          hero.vy = -340;
+          hero.vx += (hero.x < hz.x ? -1 : 1) * 260;
+          hero.grounded = false;
+          hero.mood = 'dizzy';
+          hero.moodTimer = 0.4;
+          updateSyncStreak(false);
+          spawnParticles(hero.x, hero.y, '#ff2e55', 10, 170);
+          spawnReaction('FREQ HIT!', hero.x, hero.y - 36, '#ff2e55');
+        }
+      });
     }
 
     // Update nearby mini groove bots
@@ -1942,6 +2028,87 @@
     ctx.restore();
   }
 
+  function drawObstacles(theme) {
+    if (!obstaclesEnabled) return;
+    const bNum = beatClock.beat + 1;
+
+    // 1. Vibrating Speaker Membranes
+    membranes.forEach((m) => {
+      const vib = Math.sin(totalTime * 42) * (2.5 + kickEnergy * 3.5 + m.bounce * 8);
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      ctx.strokeStyle = theme.c;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.shadowColor = theme.c;
+      ctx.shadowBlur = 12 + m.bounce * 16;
+      ctx.beginPath();
+      ctx.moveTo(-m.w * 0.5, 0);
+      ctx.quadraticCurveTo(0, vib, m.w * 0.5, 0);
+      ctx.stroke();
+      // Anchor caps
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#180c30';
+      ctx.beginPath();
+      ctx.arc(-m.w * 0.5, 0, 5, 0, Math.PI * 2);
+      ctx.arc(m.w * 0.5, 0, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+
+    // 2. Hazardous Frequency Zones
+    hazardZones.forEach((hz) => {
+      const active = bNum === hz.activeBeat && beatClock.beatPhase < 0.72;
+      const telegraph = bNum === hz.activeBeat - 1 || (hz.activeBeat === 1 && bNum === 4);
+      ctx.save();
+      ctx.translate(hz.x, hz.y);
+      if (active) {
+        ctx.fillStyle = 'rgba(255, 46, 85, 0.35)';
+        ctx.strokeStyle = '#ff2e55';
+        ctx.lineWidth = 2.5;
+        ctx.shadowColor = '#ff2e55';
+        ctx.shadowBlur = 18;
+        roundRect(ctx, -hz.w * 0.5, -hz.h * 0.5, hz.w, hz.h, 6);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.setLineDash([6, 6]);
+        ctx.strokeStyle = telegraph ? 'rgba(255, 183, 3, 0.7)' : 'rgba(255, 46, 85, 0.25)';
+        ctx.lineWidth = 1.5;
+        roundRect(ctx, -hz.w * 0.5, -hz.h * 0.5, hz.w, hz.h, 6);
+        ctx.stroke();
+      }
+      ctx.restore();
+    });
+
+    // 3. Travelling Sound Barriers
+    barriers.forEach((bar) => {
+      ctx.save();
+      ctx.translate(bar.x, bar.y);
+      ctx.strokeStyle = theme.a;
+      ctx.lineWidth = 3;
+      ctx.shadowColor = theme.a;
+      ctx.shadowBlur = 14 + kickEnergy * 8;
+      ctx.beginPath();
+      const segs = 10;
+      for (let i = 0; i <= segs; i++) {
+        const y = -bar.h * 0.5 + (i / segs) * bar.h;
+        const x = Math.sin(totalTime * 18 + i * 1.1) * 5;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      // Emitter caps
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, -bar.h * 0.5, 4, 0, Math.PI * 2);
+      ctx.arc(0, bar.h * 0.5, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+  }
+
   function drawMiniBots(theme) {
     miniBots.forEach((b) => {
       const c = theme[b.accent];
@@ -2014,6 +2181,7 @@
     drawShockwaves();
     speakers.forEach((sp) => drawSpeaker(sp, theme));
     stages.forEach((st) => drawStage(st, theme));
+    drawObstacles(theme);
     drawMiniBots(theme);
     drawHero(theme);
     drawParticles();
@@ -2166,6 +2334,13 @@
     blastBtn.addEventListener('pointerdown', startCharge);
     blastBtn.addEventListener('pointerup', releaseCharge);
     blastBtn.addEventListener('pointerleave', releaseCharge);
+  }
+
+  if (obstaclesBtn) {
+    obstaclesBtn.addEventListener('click', () => {
+      obstaclesEnabled = !obstaclesEnabled;
+      obstaclesBtn.classList.toggle('active', obstaclesEnabled);
+    });
   }
 
   window.addEventListener('keyup', (e) => {

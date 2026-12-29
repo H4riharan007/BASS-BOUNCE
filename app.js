@@ -89,6 +89,7 @@
   let dpr = Math.min(window.devicePixelRatio || 1, 2);
   let themeKey = 'neon';
   let patternKey = 'four';
+  let costumeKey = 'dj';
   let bpm = 124;
   let bassBoost = false;
   let audioPlaying = false;
@@ -110,24 +111,58 @@
   let eqBars = [];
   let particles = [];
   let shockwaves = [];
+  let reactionPops = [];
   let floatingGlyphs = [];
   let ambientMotes = [];
 
-  // Foundational Bass Bounce character
+  // Expressive Bass Bounce character
   const hero = {
     x: 0,
     y: 0,
     vx: 0,
     vy: 0,
-    radius: 18,
+    radius: 21,
     grounded: false,
     squashX: 1,
     squashY: 1,
+    sxVel: 0,
+    syVel: 0,
+    tilt: 0,
+    armWave: 0,
+    stepPhase: 0,
+    grooveSide: 1,
+    mood: 'groove', // groove | jump | fall | land | hype | dizzy
+    moodTimer: 0,
+    coyoteTimer: 0,
+    jumpBuffer: 0,
+    eyeBlink: 0,
+    blinkTimer: 2.2,
+    scarf: [],
     trail: [],
     stageIndex: 1,
     facing: 1,
-    eyeBlink: 0,
+    lastLandTime: 0,
   };
+
+  function spawnReaction(text, x, y, color) {
+    reactionPops.push({
+      text,
+      x,
+      y,
+      vy: -68,
+      age: 0,
+      life: 0.78,
+      color,
+      scale: 0.5,
+    });
+  }
+
+  function applySquash(tx, ty, kickX = 0, kickY = 0) {
+    hero.squashX = tx;
+    hero.squashY = ty;
+    hero.sxVel = kickX;
+    hero.syVel = kickY;
+  }
 
   const keys = { left: false, right: false, jump: false };
 
@@ -540,12 +575,17 @@
         spawnShockwave(sp.x, sp.y + sp.h * 0.14, theme.a, 140 + (bassBoost ? 55 : 0), 2.5);
       });
 
-      // Subtle bounce on hero if grounded
+      // Expressive groove bounce on hero if grounded
       if (hero.grounded) {
-        hero.vy = bassBoost ? -260 : -190;
+        hero.grooveSide *= -1;
+        hero.vy = bassBoost ? -295 : -205;
         hero.grounded = false;
-        hero.squashX = 0.82;
-        hero.squashY = 1.24;
+        applySquash(0.78, 1.32, -1.8, 2.4);
+        hero.mood = bassBoost ? 'hype' : 'groove';
+        hero.moodTimer = 0.28;
+        if (bassBoost && Math.random() < 0.45) {
+          spawnReaction(Math.random() < 0.5 ? 'BUMP!' : '★', hero.x, hero.y - 34, theme.c);
+        }
       }
 
       // Main stage pulse
@@ -705,20 +745,40 @@
             const impact = hero.vy;
             hero.vy = 0;
             hero.grounded = true;
+            hero.coyoteTimer = 0.14;
             hero.stageIndex = i;
             if (impact > 180) {
-              hero.squashX = 1.28;
-              hero.squashY = 0.72;
-              st.pulse = Math.min(1, st.pulse + 0.75);
+              const hard = impact > 460;
+              applySquash(hard ? 1.48 : 1.32, hard ? 0.56 : 0.72, 2.2, -3.2);
+              hero.mood = hard ? 'dizzy' : 'land';
+              hero.moodTimer = hard ? 0.45 : 0.24;
+              hero.lastLandTime = performance.now();
+              st.pulse = Math.min(1, st.pulse + (hard ? 1 : 0.75));
               st.ripple = Math.max(0, Math.min(st.tiles - 1, Math.floor(((hero.x - (st.x - st.w * 0.5)) / st.w) * st.tiles)));
               st.rippleAge = 0;
-              spawnParticles(hero.x, topY, theme[st.accent], 8, 150);
+              spawnParticles(hero.x, topY, theme[st.accent], hard ? 14 : 8, hard ? 210 : 150);
+              if (hard) {
+                spawnShockwave(hero.x, topY, theme[st.accent], 95, 2.5);
+                spawnReaction(Math.random() < 0.5 ? 'WHOA!' : 'THUMP!', hero.x, hero.y - 36, theme[st.accent]);
+              }
               playStageChime(st.pitch);
             }
             break;
           }
         }
       }
+    }
+
+    // Coyote time & jump buffer
+    if (hero.grounded) {
+      hero.coyoteTimer = 0.14;
+    } else {
+      hero.coyoteTimer = Math.max(0, hero.coyoteTimer - dt);
+    }
+    if (keys.jump) {
+      hero.jumpBuffer = 0.14;
+    } else {
+      hero.jumpBuffer = Math.max(0, hero.jumpBuffer - dt);
     }
 
     // Rescue hero if fallen below screen
@@ -728,22 +788,82 @@
       hero.y = main.y - main.h * 0.5 - 90;
       hero.vx = 0;
       hero.vy = 0;
+      hero.mood = 'dizzy';
+      hero.moodTimer = 0.5;
       spawnShockwave(hero.x, hero.y, theme.b, 120, 2);
+      spawnReaction('OOPS!', hero.x, hero.y - 36, theme.a);
     }
 
-    // Jump trigger
-    if (keys.jump && hero.grounded) {
-      hero.vy = -520;
+    // Jump trigger (with super-bounce timing window right after landing)
+    if (hero.jumpBuffer > 0 && hero.coyoteTimer > 0) {
+      const superBounce = performance.now() - hero.lastLandTime < 190;
+      hero.vy = superBounce ? -620 : -520;
       hero.grounded = false;
-      hero.squashX = 0.76;
-      hero.squashY = 1.32;
-      spawnParticles(hero.x, hero.y + hero.radius, theme.b, 10, 140);
-      playKick(0.65);
+      hero.coyoteTimer = 0;
+      hero.jumpBuffer = 0;
+      applySquash(superBounce ? 0.66 : 0.74, superBounce ? 1.48 : 1.34, -2.4, 3.6);
+      hero.mood = superBounce ? 'hype' : 'jump';
+      hero.moodTimer = 0.42;
+      spawnParticles(hero.x, hero.y + hero.radius, superBounce ? theme.c : theme.b, superBounce ? 16 : 10, superBounce ? 220 : 140);
+      if (superBounce) {
+        spawnShockwave(hero.x, hero.y + hero.radius, theme.c, 110, 3);
+        spawnReaction('SUPER!', hero.x, hero.y - 40, theme.c);
+      }
+      playKick(superBounce ? 1.05 : 0.65);
     }
 
-    // Recover squash & stretch
-    hero.squashX += (1 - hero.squashX) * Math.min(1, dt * 14);
-    hero.squashY += (1 - hero.squashY) * Math.min(1, dt * 14);
+    // Mid-air mood
+    if (hero.moodTimer > 0) {
+      hero.moodTimer -= dt;
+    } else if (!hero.grounded) {
+      hero.mood = hero.vy < -60 ? 'jump' : 'fall';
+    } else {
+      hero.mood = Math.abs(hero.vx) > 60 ? 'groove' : 'groove';
+    }
+
+    // Spring-damper squash & stretch (organic wobble!)
+    const stiffness = 210;
+    const damping = 13;
+    hero.sxVel += ((1 - hero.squashX) * stiffness - hero.sxVel * damping) * dt;
+    hero.syVel += ((1 - hero.squashY) * stiffness - hero.syVel * damping) * dt;
+    hero.squashX = Math.max(0.55, Math.min(1.6, hero.squashX + hero.sxVel * dt));
+    hero.squashY = Math.max(0.5, Math.min(1.6, hero.squashY + hero.syVel * dt));
+
+    // Tilt / lean into motion & groove
+    const targetTilt = hero.grounded
+      ? (hero.vx / 420) * 0.24 + Math.sin(totalTime * 6.5) * 0.06 * hero.grooveSide
+      : (hero.vx / 420) * 0.34;
+    hero.tilt += (targetTilt - hero.tilt) * Math.min(1, dt * 12);
+
+    // Running foot phase & arm wave
+    hero.stepPhase += (Math.abs(hero.vx) * 0.045 + (hero.grounded ? 0.5 : 1.5)) * dt * 6;
+    hero.armWave = Math.sin(totalTime * 8.5 + (kickEnergy * 1.6)) * 0.45 + (hero.grounded ? 0 : -0.75);
+
+    // Blinking
+    hero.blinkTimer -= dt;
+    if (hero.blinkTimer <= 0) {
+      hero.eyeBlink = 0.13;
+      hero.blinkTimer = 1.8 + Math.random() * 2.8;
+    }
+    if (hero.eyeBlink > 0) hero.eyeBlink -= dt;
+
+    // Scarf / accessory trail
+    hero.scarf.unshift({ x: hero.x - hero.facing * 8, y: hero.y + 8 });
+    if (hero.scarf.length > 7) hero.scarf.pop();
+    for (let i = 1; i < hero.scarf.length; i++) {
+      hero.scarf[i].x += (hero.scarf[i - 1].x - hero.scarf[i].x - hero.facing * 4) * Math.min(1, dt * 18);
+      hero.scarf[i].y += (hero.scarf[i - 1].y - hero.scarf[i].y + 1.8) * Math.min(1, dt * 18);
+    }
+
+    // Update reaction pops
+    for (let i = reactionPops.length - 1; i >= 0; i--) {
+      const rp = reactionPops[i];
+      rp.age += dt;
+      rp.y += rp.vy * dt;
+      rp.vy *= Math.pow(0.25, dt);
+      rp.scale += (1 - rp.scale) * Math.min(1, dt * 14);
+      if (rp.age >= rp.life) reactionPops.splice(i, 1);
+    }
 
     // Trail
     hero.trail.unshift({ x: hero.x, y: hero.y });
@@ -1044,52 +1164,309 @@
       const pt = hero.trail[i];
       const frac = 1 - i / hero.trail.length;
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, hero.radius * frac * 0.8, 0, Math.PI * 2);
-      ctx.fillStyle = hexToRgba(theme.b, frac * 0.22);
+      ctx.arc(pt.x, pt.y, hero.radius * frac * 0.78, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(costumeKey === 'disco' ? theme.c : theme.b, frac * 0.2);
       ctx.fill();
+    }
+
+    // Flowing neon scarf / streamer (for DJ & Raver)
+    if (hero.scarf.length > 1 && (costumeKey === 'dj' || costumeKey === 'raver')) {
+      ctx.save();
+      ctx.strokeStyle = costumeKey === 'dj' ? theme.a : theme.c;
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.shadowColor = ctx.strokeStyle;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      hero.scarf.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      });
+      ctx.stroke();
+      ctx.restore();
     }
 
     ctx.save();
     ctx.translate(hero.x, hero.y);
+    ctx.rotate(hero.tilt);
     ctx.scale(hero.squashX, hero.squashY);
 
-    // Outer glow aura
-    ctx.shadowColor = theme.b;
+    const r = hero.radius;
+    const isMoving = Math.abs(hero.vx) > 45;
+
+    // --- Bouncy Sneakers / Feet ---
+    const shoeColor = costumeKey === 'disco' ? '#ffd166' : costumeKey === 'raver' ? theme.b : theme.a;
+    const footLiftL = hero.grounded ? (isMoving ? Math.max(0, Math.sin(hero.stepPhase)) * 5 : 0) : 5;
+    const footLiftR = hero.grounded ? (isMoving ? Math.max(0, -Math.sin(hero.stepPhase)) * 5 : 0) : 2;
+    ctx.fillStyle = shoeColor;
+    ctx.strokeStyle = '#090512';
+    ctx.lineWidth = 2;
+    // Left shoe
+    roundRect(ctx, -13, r - 6 - footLiftL, 11, 8, 4);
+    ctx.fill();
+    ctx.stroke();
+    // Right shoe
+    roundRect(ctx, 2, r - 6 - footLiftR, 11, 8, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // --- Waving Arms / Mittens ---
+    const armAngleL = -0.6 + hero.armWave;
+    const armAngleR = 0.6 - hero.armWave;
+    const drawArm = (side, angle) => {
+      ctx.save();
+      ctx.translate(side * (r - 2), 2);
+      ctx.rotate(angle);
+      ctx.strokeStyle = '#130924';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(side * 9, 4);
+      ctx.stroke();
+      ctx.fillStyle = theme.c;
+      ctx.beginPath();
+      ctx.arc(side * 10, 4, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+    drawArm(-1, armAngleL);
+    drawArm(1, armAngleR);
+
+    // --- Disco Afro Halo (behind body) ---
+    if (costumeKey === 'disco') {
+      ctx.save();
+      ctx.fillStyle = '#2d124d';
+      ctx.shadowColor = theme.c;
+      ctx.shadowBlur = 14 + kickEnergy * 10;
+      for (let i = 0; i < 9; i++) {
+        const a = Math.PI * 0.92 + (i / 8) * Math.PI * 1.16;
+        const bx = Math.cos(a) * (r + 5);
+        const by = Math.sin(a) * (r + 5) - 4;
+        ctx.beginPath();
+        ctx.arc(bx, by, 10, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // --- Outer glow aura & Body ---
+    ctx.shadowColor = costumeKey === 'boombox' ? theme.c : theme.b;
     ctx.shadowBlur = 18 + kickEnergy * 16;
 
-    // Orb body
-    const orbGrad = ctx.createRadialGradient(-5, -6, 3, 0, 0, hero.radius);
+    const orbGrad = ctx.createRadialGradient(-6, -7, 3, 0, 0, r);
     orbGrad.addColorStop(0, '#ffffff');
-    orbGrad.addColorStop(0.35, theme.b);
-    orbGrad.addColorStop(1, theme.a);
+    if (costumeKey === 'dj') {
+      orbGrad.addColorStop(0.38, theme.b);
+      orbGrad.addColorStop(1, theme.a);
+    } else if (costumeKey === 'raver') {
+      orbGrad.addColorStop(0.38, theme.c);
+      orbGrad.addColorStop(1, theme.d);
+    } else if (costumeKey === 'boombox') {
+      orbGrad.addColorStop(0.38, '#ffb703');
+      orbGrad.addColorStop(1, '#fb5607');
+    } else {
+      orbGrad.addColorStop(0.38, '#ffe066');
+      orbGrad.addColorStop(1, theme.a);
+    }
     ctx.fillStyle = orbGrad;
     ctx.beginPath();
-    ctx.arc(0, 0, hero.radius, 0, Math.PI * 2);
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.fill();
     ctx.shadowBlur = 0;
 
-    // Headphones arc (Bass Bounce identity!)
-    ctx.strokeStyle = '#120824';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(0, -1, hero.radius * 0.96, Math.PI * 1.08, Math.PI * 1.92);
+    // Subtle body rim
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)';
     ctx.stroke();
 
-    // Ear cups
-    ctx.fillStyle = theme.c;
-    ctx.beginPath();
-    ctx.roundRect(-hero.radius - 4, -6, 7, 13, 3);
-    ctx.roundRect(hero.radius - 3, -6, 7, 13, 3);
-    ctx.fill();
+    // --- Costume Headgear ---
+    if (costumeKey === 'dj') {
+      // Oversized studio headphones
+      ctx.strokeStyle = '#120824';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.arc(0, -1, r * 0.98, Math.PI * 1.06, Math.PI * 1.94);
+      ctx.stroke();
+      ctx.fillStyle = theme.c;
+      roundRect(ctx, -r - 5, -7, 8, 15, 4);
+      ctx.fill();
+      roundRect(ctx, r - 3, -7, 8, 15, 4);
+      ctx.fill();
+      // Tilted snapback cap
+      ctx.fillStyle = '#180c30';
+      ctx.beginPath();
+      ctx.arc(0, -7, r * 0.78, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = theme.a;
+      ctx.fillRect(hero.facing > 0 ? -4 : -r * 0.95, -9, r * 1.0, 4.5);
+    } else if (costumeKey === 'raver') {
+      // Twin neon antenna pigtails
+      const sway = Math.sin(totalTime * 10) * 5 - hero.vx * 0.025;
+      [-1, 1].forEach((side) => {
+        ctx.strokeStyle = theme.c;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(side * 9, -r + 3);
+        ctx.quadraticCurveTo(side * 16 + sway, -r - 12, side * 19 + sway, -r - 18);
+        ctx.stroke();
+        ctx.fillStyle = theme.a;
+        ctx.beginPath();
+        ctx.arc(side * 19 + sway, -r - 18, 4, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    } else if (costumeKey === 'boombox') {
+      // Retro cassette headband
+      roundRect(ctx, -r * 0.85, -r + 1, r * 1.7, 9, 4);
+      ctx.fillStyle = '#161124';
+      ctx.fill();
+      ctx.strokeStyle = theme.c;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      // Spinning reels
+      const spin = totalTime * 7;
+      [-7, 7].forEach((rx) => {
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath();
+        ctx.arc(rx, -r + 5.5, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#161124';
+        ctx.beginPath();
+        ctx.moveTo(rx + Math.cos(spin) * 2.5, -r + 5.5 + Math.sin(spin) * 2.5);
+        ctx.lineTo(rx - Math.cos(spin) * 2.5, -r + 5.5 - Math.sin(spin) * 2.5);
+        ctx.stroke();
+      });
+    }
 
-    // Expressive eyes
-    const eyeOffsetX = hero.facing * 3;
+    // --- Expressive Face ---
+    const fx = hero.facing * 3.5;
+    if (costumeKey === 'raver') {
+      // Glowing LED visor shades
+      roundRect(ctx, fx - 14, -7, 28, 10, 4);
+      ctx.fillStyle = '#090512';
+      ctx.fill();
+      ctx.strokeStyle = theme.b;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      // Mini EQ bars inside visor
+      for (let i = 0; i < 5; i++) {
+        const bh = 2 + Math.abs(Math.sin(totalTime * 12 + i * 1.2)) * (5 + kickEnergy * 2);
+        ctx.fillStyle = i % 2 === 0 ? theme.c : theme.a;
+        ctx.fillRect(fx - 10 + i * 4.5, 2 - bh, 3, bh);
+      }
+    } else if (costumeKey === 'disco') {
+      // Star shades
+      ctx.fillStyle = theme.c;
+      ctx.font = '900 13px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('★', fx - 6.5, -1);
+      ctx.fillText('★', fx + 6.5, -1);
+    } else if (hero.eyeBlink > 0) {
+      // Blinking happy arcs
+      ctx.strokeStyle = '#090512';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(fx - 8, -1);
+      ctx.lineTo(fx - 2, -1);
+      ctx.moveTo(fx + 2, -1);
+      ctx.lineTo(fx + 8, -1);
+      ctx.stroke();
+    } else if (hero.mood === 'hype') {
+      // Sparkle star eyes
+      ctx.fillStyle = '#090512';
+      ctx.font = '900 12px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('✦', fx - 6, -2);
+      ctx.fillText('✦', fx + 6, -2);
+    } else if (hero.mood === 'dizzy') {
+      // Squiggly / X eyes on hard landing
+      ctx.strokeStyle = '#090512';
+      ctx.lineWidth = 2.2;
+      [-5.5, 5.5].forEach((ex) => {
+        ctx.beginPath();
+        ctx.moveTo(fx + ex - 3, -4);
+        ctx.lineTo(fx + ex + 3, 2);
+        ctx.moveTo(fx + ex + 3, -4);
+        ctx.lineTo(fx + ex - 3, 2);
+        ctx.stroke();
+      });
+    } else {
+      // Normal expressive glossy eyes
+      const eyeH = hero.mood === 'jump' || hero.mood === 'fall' ? 5.2 : 4.2;
+      ctx.fillStyle = '#090512';
+      ctx.beginPath();
+      ctx.ellipse(fx - 5.5, -2, 3.2, eyeH, 0, 0, Math.PI * 2);
+      ctx.ellipse(fx + 5.5, -2, 3.2, eyeH, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Eye shines
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(fx - 6.5, -3.5, 1.3, 0, Math.PI * 2);
+      ctx.arc(fx + 4.5, -3.5, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Mouth based on mood
+    ctx.strokeStyle = '#090512';
     ctx.fillStyle = '#090512';
-    ctx.beginPath();
-    ctx.ellipse(eyeOffsetX - 4.5, -1, 2.8, 3.8, 0, 0, Math.PI * 2);
-    ctx.ellipse(eyeOffsetX + 4.5, -1, 2.8, 3.8, 0, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.lineWidth = 2;
+    if (hero.mood === 'hype' || hero.mood === 'jump') {
+      ctx.beginPath();
+      ctx.arc(fx, 6, 4.5, 0, Math.PI);
+      ctx.fill();
+    } else if (hero.mood === 'fall') {
+      ctx.beginPath();
+      ctx.ellipse(fx, 7, 3, 4.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (hero.mood === 'dizzy') {
+      ctx.beginPath();
+      ctx.moveTo(fx - 5, 7);
+      ctx.quadraticCurveTo(fx - 2, 4, fx, 7);
+      ctx.quadraticCurveTo(fx + 2, 10, fx + 5, 7);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(fx, 5, 4, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+    }
 
+    // Boombox bowtie
+    if (costumeKey === 'boombox') {
+      ctx.fillStyle = theme.a;
+      ctx.beginPath();
+      ctx.moveTo(0, r - 6);
+      ctx.lineTo(-7, r - 10);
+      ctx.lineTo(-7, r - 2);
+      ctx.closePath();
+      ctx.moveTo(0, r - 6);
+      ctx.lineTo(7, r - 10);
+      ctx.lineTo(7, r - 2);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawReactionPops() {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    reactionPops.forEach((rp) => {
+      const a = 1 - rp.age / rp.life;
+      ctx.save();
+      ctx.translate(rp.x, rp.y);
+      ctx.scale(rp.scale, rp.scale);
+      ctx.font = '900 15px "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = hexToRgba(rp.color, a);
+      ctx.shadowColor = rp.color;
+      ctx.shadowBlur = 10;
+      ctx.fillText(rp.text, 0, 0);
+      ctx.restore();
+    });
     ctx.restore();
   }
 
@@ -1156,6 +1533,7 @@
     stages.forEach((st) => drawStage(st, theme));
     drawHero(theme);
     drawParticles();
+    drawReactionPops();
 
     ctx.restore();
   }
@@ -1292,6 +1670,19 @@
       document.querySelectorAll('[data-pattern]').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       patternKey = btn.dataset.pattern;
+    });
+  });
+
+  document.querySelectorAll('[data-costume]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-costume]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      costumeKey = btn.dataset.costume;
+      applySquash(1.3, 0.72, 2.0, -2.5);
+      hero.mood = 'hype';
+      hero.moodTimer = 0.55;
+      spawnParticles(hero.x, hero.y, THEMES[themeKey].c, 16, 180);
+      spawnReaction(btn.textContent.trim() + '!', hero.x, hero.y - 40, THEMES[themeKey].c);
     });
   });
 

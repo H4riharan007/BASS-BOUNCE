@@ -3030,6 +3030,15 @@
   const rankBreakdownEl = document.getElementById('rankBreakdown');
   const rankCloseBtn = document.getElementById('rankCloseBtn');
 
+  const WORLD_FINALES = {
+    bedroom: { title: 'BEDROOM BEATS CLEAR', reward: 'Golden Headphones' },
+    rooftop: { title: 'NEON BLOCK PARTY CLEAR', reward: 'Neon Visor Shades' },
+    sub:     { title: 'SUBWOOFER UNDERGROUND CLEAR', reward: 'Boombox Bowtie' },
+    echo:    { title: 'ECHO CHAMBER CLEAR', reward: 'Echo Aura' },
+    finale:  { title: 'BASSQUAKE FINALE CLEAR', reward: 'Disco King Crown' },
+    sandbox: { title: 'PLAYGROUND SESSION', reward: 'Freestyle Jammer' },
+  };
+
   function openRankCard() {
     if (!rankPanel || !rankGradeEl || !rankBreakdownEl) return;
     const total = judgeStats.perfect + judgeStats.good + judgeStats.miss;
@@ -3043,14 +3052,19 @@
     else if (composite >= 68) grade = 'A';
     else if (composite >= 52) grade = 'B';
 
+    const fin = WORLD_FINALES[worldKey] || WORLD_FINALES.sandbox;
     rankGradeEl.textContent = grade;
     rankGradeEl.style.color = grade.startsWith('S') ? THEMES[themeKey].c : grade === 'A' ? THEMES[themeKey].b : THEMES[themeKey].a;
     rankBreakdownEl.innerHTML =
+      `<div style="color:${THEMES[themeKey].b}; font-weight:800; margin-bottom:4px;">${fin.title}</div>` +
       `Precision: <strong>${acc}%</strong><br>` +
       `Perfect / Good / Miss: <strong>${judgeStats.perfect} / ${judgeStats.good} / ${judgeStats.miss}</strong><br>` +
       `Sync Streak: <strong>×${syncStreak}</strong><br>` +
-      `Total Score: <strong>${rhythmScore}</strong>`;
+      `Total Score: <strong>${rhythmScore}</strong><br>` +
+      `<div style="margin-top:6px; color:${THEMES[themeKey].c};">★ Reward: <strong>${fin.reward}</strong></div>`;
     rankPanel.style.display = 'block';
+    spawnShockwave(width * 0.5, height * 0.5, THEMES[themeKey].c, 260, 4);
+    playStageChime(2.2);
   }
 
   if (rankBtn) rankBtn.addEventListener('click', openRankCard);

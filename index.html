@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bass Bounce — Act 01: The First Beat (Musical Playground)</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <canvas id="playground"></canvas>
+
+  <!-- Ambient vignette overlay -->
+  <div class="vignette"></div>
+
+  <!-- Minimal HUD -->
+  <header class="hud-top">
+    <div class="brand-badge">
+      <div class="brand-pulse" id="beatDot"></div>
+      <div class="brand-text">
+        <span class="brand-title">BASS BOUNCE</span>
+        <span class="brand-sub">ACT 01 · PHASE 01 — MUSICAL PLAYGROUND</span>
+      </div>
+    </div>
+
+    <div class="hud-actions">
+      <div class="bpm-pill" title="Adjust Tempo (BPM)">
+        <span class="bpm-label">BPM</span>
+        <input type="range" id="bpmSlider" min="90" max="160" value="124" />
+        <span class="bpm-value" id="bpmValue">124</span>
+      </div>
+      <button id="audioToggle" class="btn-primary" type="button">
+        <span class="btn-icon" id="audioIcon">▶</span>
+        <span id="audioLabel">PLAY BEAT</span>
+      </button>
+    </div>
+  </header>
+
+  <footer class="hud-bottom">
+    <div class="control-dock">
+      <div class="dock-group">
+        <span class="dock-label">PALETTE</span>
+        <button class="chip active" data-theme="neon">NEON</button>
+        <button class="chip" data-theme="acid">ACID</button>
+        <button class="chip" data-theme="subzero">SUB-ZERO</button>
+      </div>
+
+      <div class="dock-divider"></div>
+
+      <div class="dock-group">
+        <span class="dock-label">GROOVE</span>
+        <button class="chip active" data-pattern="four">4/4 HOUSE</button>
+        <button class="chip" data-pattern="break">BREAKBEAT</button>
+        <button class="chip" data-pattern="dub">DEEP DUB</button>
+      </div>
+
+      <div class="dock-divider"></div>
+
+      <button id="bassBoostBtn" class="chip chip-boost" type="button">
+        ⚡ BASS BOOST
+      </button>
+    </div>
+
+    <div class="hint-bar">
+      <span>Click any stage or speaker to pulse</span>
+      <span class="dot">·</span>
+      <span><kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd> Move</span>
+      <span class="dot">·</span>
+      <span><kbd>Space</kbd> / <kbd>↑</kbd> Bounce</span>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

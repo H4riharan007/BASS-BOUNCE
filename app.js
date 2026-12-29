@@ -78,6 +78,9 @@
   const beatDot = document.getElementById('beatDot');
   const clockReadout = document.getElementById('clockReadout');
   const syncStreakEl = document.getElementById('syncStreak');
+  const judgeBadgeEl = document.getElementById('judgeBadge');
+  const rhythmScoreEl = document.getElementById('rhythmScore');
+  const accuracyPctEl = document.getElementById('accuracyPct');
   const beatPipEls = Array.from(document.querySelectorAll('#beatPips .pip'));
   const tapTempoBtn = document.getElementById('tapTempoBtn');
   const bpmSlider = document.getElementById('bpmSlider');
@@ -112,6 +115,55 @@
   let screenShake = 0;
   let beatPulsePhase = 0;
   let syncStreak = 0;
+  let rhythmScore = 0;
+  let judgeStats = { perfect: 0, good: 0, miss: 0 };
+
+  function evaluateRhythmTiming() {
+    const p = beatClock.beatPhase;
+    const dist = Math.min(p, 1 - p); // 0 = dead on beat, 0.5 = exact off-beat
+    let grade = 'miss';
+    let color = THEMES[themeKey].a;
+    let mul = 0.84;
+    let label = 'MISS';
+
+    if (dist <= 0.13) {
+      grade = 'perfect';
+      color = THEMES[themeKey].c;
+      mul = 1.22;
+      label = 'PERFECT!';
+      judgeStats.perfect++;
+      rhythmScore += 150 + syncStreak * 15;
+      syncStreak += 2;
+    } else if (dist <= 0.28) {
+      grade = 'good';
+      color = THEMES[themeKey].b;
+      mul = 1.0;
+      label = 'GOOD!';
+      judgeStats.good++;
+      rhythmScore += 60 + syncStreak * 5;
+      syncStreak += 1;
+    } else {
+      judgeStats.miss++;
+      syncStreak = 0;
+    }
+
+    const total = judgeStats.perfect + judgeStats.good + judgeStats.miss;
+    const weighted = judgeStats.perfect * 1.0 + judgeStats.good * 0.65;
+    const pct = total > 0 ? Math.round((weighted / total) * 100) : 100;
+
+    if (syncStreakEl) {
+      syncStreakEl.textContent = `×${syncStreak}`;
+      syncStreakEl.style.color = syncStreak >= 4 ? THEMES[themeKey].c : THEMES[themeKey].b;
+    }
+    if (judgeBadgeEl) {
+      judgeBadgeEl.textContent = grade.toUpperCase();
+      judgeBadgeEl.style.color = color;
+    }
+    if (rhythmScoreEl) rhythmScoreEl.textContent = String(rhythmScore);
+    if (accuracyPctEl) accuracyPctEl.textContent = `${pct}%`;
+
+    return { grade, color, mul, label, dist };
+  }
 
   // Chargeable Bass Pulse state
   const charge = {
@@ -1235,29 +1287,26 @@
       spawnReaction('OOPS!', hero.x, hero.y - 36, theme.a);
     }
 
-    // Jump trigger (with on-beat sync bonus + super-bounce timing window)
+    // Jump trigger (with rhythm accuracy judgment + super-bounce timing window)
     if (hero.jumpBuffer > 0 && hero.coyoteTimer > 0) {
       const superBounce = performance.now() - hero.lastLandTime < 190;
-      const onBeat = isOnBeat(0.24);
-      updateSyncStreak(onBeat);
-      const lift = superBounce ? -620 : onBeat ? -565 : -510;
-      hero.vy = lift;
+      const timing = evaluateRhythmTiming();
+      const baseLift = superBounce ? -560 : -505;
+      hero.vy = baseLift * timing.mul;
       hero.grounded = false;
       hero.coyoteTimer = 0;
       hero.jumpBuffer = 0;
-      applySquash(superBounce || onBeat ? 0.68 : 0.75, superBounce || onBeat ? 1.46 : 1.32, -2.4, 3.6);
-      hero.mood = superBounce || onBeat ? 'hype' : 'jump';
+      applySquash(timing.grade === 'perfect' ? 0.66 : 0.75, timing.grade === 'perfect' ? 1.48 : 1.32, -2.4, 3.6);
+      hero.mood = timing.grade === 'miss' ? 'jump' : 'hype';
       hero.moodTimer = 0.44;
-      const fxColor = superBounce ? theme.c : onBeat ? theme.b : theme.a;
-      spawnParticles(hero.x, hero.y + hero.radius, fxColor, superBounce || onBeat ? 16 : 9, 200);
+      spawnParticles(hero.x, hero.y + hero.radius, timing.color, timing.grade === 'perfect' ? 16 : 9, 200);
       if (superBounce) {
         spawnShockwave(hero.x, hero.y + hero.radius, theme.c, 115, 3);
         spawnReaction('SUPER!', hero.x, hero.y - 40, theme.c);
-      } else if (onBeat) {
-        spawnShockwave(hero.x, hero.y + hero.radius, theme.b, 90, 2.2);
-        spawnReaction(syncStreak >= 4 ? `SYNC ×${syncStreak}!` : 'ON-BEAT!', hero.x, hero.y - 40, theme.b);
+      } else {
+        spawnReaction(timing.label, hero.x, hero.y - 40, timing.color);
       }
-      playKick(superBounce || onBeat ? 1.0 : 0.65);
+      playKick(timing.grade === 'perfect' ? 1.05 : timing.grade === 'good' ? 0.8 : 0.5);
     }
 
     // Mid-air mood
@@ -2273,18 +2322,13 @@
     }
 
     const theme = THEMES[themeKey];
-    const onBeat = isOnBeat(0.24);
-    const overdrive = lvl >= 0.82 && onBeat;
-    updateSyncStreak(onBeat);
-    if (overdrive) {
-      syncStreak++;
-      if (syncStreakEl) syncStreakEl.textContent = `×${syncStreak}`;
-    }
+    const timing = evaluateRhythmTiming();
+    const overdrive = lvl >= 0.82 && timing.grade === 'perfect';
 
-    const radius = Math.min(width, height) * (0.28 + lvl * 0.52);
-    const force = 340 + lvl * 560 + (onBeat ? 110 : 0);
-    const intensity = 0.72 + lvl * 1.15 + (overdrive ? 0.35 : 0);
-    const color = overdrive ? theme.c : onBeat ? theme.b : theme.a;
+    const radius = Math.min(width, height) * (0.28 + lvl * 0.52) * timing.mul;
+    const force = (340 + lvl * 540) * timing.mul;
+    const intensity = (0.72 + lvl * 1.1) * timing.mul + (overdrive ? 0.35 : 0);
+    const color = overdrive ? theme.c : timing.color;
 
     spawnShockwave(hero.x, hero.y, color, radius, 3 + lvl * 4, {
       isPhysical: true,
@@ -2293,16 +2337,10 @@
       alpha: 0.96,
     });
     spawnParticles(hero.x, hero.y, color, Math.round(12 + lvl * 24), 190 + lvl * 180);
-    screenShake = Math.max(screenShake, 4 + lvl * 12);
+    screenShake = Math.max(screenShake, (4 + lvl * 12) * timing.mul);
     applySquash(0.68, 1.44, -2.5, 3.8);
 
-    const label = overdrive
-      ? 'OVERDRIVE!'
-      : onBeat && lvl >= 0.45
-      ? 'PERFECT BLAST!'
-      : lvl >= 0.8
-      ? 'MEGA PULSE!'
-      : 'PULSE!';
+    const label = overdrive ? 'OVERDRIVE!' : timing.label;
     spawnReaction(label, hero.x, hero.y - 44, color);
     playKick(0.85 + lvl * 0.75);
   }

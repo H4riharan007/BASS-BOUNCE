@@ -1081,6 +1081,7 @@
 
   // ---------- Update ----------
   function update(dt) {
+    if (gameState === 'paused') return;
     totalTime += dt;
     const theme = THEMES[themeKey];
 
@@ -3073,6 +3074,49 @@
       rankPanel.style.display = 'none';
     });
   }
+
+  let gameState = 'playing'; // 'playing' | 'paused' | 'victory'
+  const pauseBtn = document.getElementById('pauseBtn');
+  const restartBtn = document.getElementById('restartBtn');
+
+  function togglePause() {
+    gameState = gameState === 'paused' ? 'playing' : 'paused';
+    if (pauseBtn) {
+      pauseBtn.textContent = gameState === 'paused' ? '▶ RESUME' : '⏸ PAUSE';
+      pauseBtn.classList.toggle('active', gameState === 'paused');
+    }
+  }
+
+  function restartStage() {
+    rhythmScore = 0;
+    syncStreak = 0;
+    judgeStats = { perfect: 0, good: 0, miss: 0 };
+    if (rhythmScoreEl) rhythmScoreEl.textContent = '0';
+    if (syncStreakEl) syncStreakEl.textContent = '×0';
+    if (accuracyPctEl) accuracyPctEl.textContent = '100%';
+    if (judgeBadgeEl) judgeBadgeEl.textContent = '—';
+    if (rankPanel) rankPanel.style.display = 'none';
+    gameState = 'playing';
+    if (pauseBtn) {
+      pauseBtn.textContent = '⏸ PAUSE';
+      pauseBtn.classList.remove('active');
+    }
+    buildWorld();
+    const main = stages[1];
+    hero.x = main.x;
+    hero.y = main.y - main.h * 0.5 - hero.radius;
+    hero.vx = 0;
+    hero.vy = 0;
+    spawnReaction('RESTART!', hero.x, hero.y - 38, THEMES[themeKey].b);
+  }
+
+  if (pauseBtn) pauseBtn.addEventListener('click', togglePause);
+  if (restartBtn) restartBtn.addEventListener('click', restartStage);
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
+    if (e.code === 'KeyR' && !e.repeat) restartStage();
+  });
 
   // Boot
   applyThemeVars();

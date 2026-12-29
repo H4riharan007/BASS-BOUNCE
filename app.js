@@ -2502,6 +2502,42 @@
     ctx.restore();
   }
 
+  function drawCrowd(theme) {
+    const count = Math.max(18, Math.floor(width / 46));
+    const hype = Math.min(1, syncStreak / 6 + (bassBoost ? 0.35 : 0) + kickEnergy * 0.45);
+    const baseY = height - 4;
+
+    ctx.save();
+    for (let i = 0; i < count; i++) {
+      const px = ((i + 0.5) / count) * width;
+      const seed = i * 1.73;
+      const jump = Math.abs(Math.sin(getMusicalBeats() * Math.PI + seed)) * (6 + hype * 22);
+      const y = baseY - jump;
+
+      // Head & shoulders silhouette
+      ctx.fillStyle = 'rgba(10, 5, 22, 0.88)';
+      ctx.beginPath();
+      ctx.arc(px, y - 28, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(px, y - 2, 20, 22, 0, Math.PI, 0);
+      ctx.fill();
+
+      // Hands / neon glowsticks raised when hyped!
+      if (hype > 0.25 || i % 3 === 0) {
+        const wave = Math.sin(totalTime * 9 + seed) * (8 + hype * 10);
+        ctx.strokeStyle = i % 2 === 0 ? hexToRgba(theme.a, 0.35 + hype * 0.55) : hexToRgba(theme.b, 0.35 + hype * 0.55);
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(px + 12, y - 16);
+        ctx.lineTo(px + 16 + wave * 0.5, y - 42 - hype * 14);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   function render() {
     const theme = THEMES[themeKey];
 
@@ -2526,6 +2562,7 @@
     drawMiniBots(theme);
     drawHero(theme);
     drawParticles();
+    drawCrowd(theme);
     drawReactionPops();
 
     ctx.restore();

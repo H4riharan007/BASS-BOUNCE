@@ -96,11 +96,11 @@
   let width = 1;
   let height = 1;
   let dpr = Math.min(window.devicePixelRatio || 1, 2);
-  let worldKey = 'echo';
-  let themeKey = 'subzero';
-  let patternKey = 'dub';
+  let worldKey = 'finale';
+  let themeKey = 'acid';
+  let patternKey = 'break';
   let costumeKey = 'dj';
-  let bpm = 126;
+  let bpm = 142;
   let bassBoost = false;
   let obstaclesEnabled = true;
   let audioPlaying = false;
@@ -658,7 +658,25 @@
       { x: cx - 260 * scale, y: cy + 28 * scale, h: 64 * scale, dir: 1, speed: 135 * scale, hitCd: 0 },
     ];
     // Stationary Obstacles & Objectives per World
-    if (worldKey === 'echo') {
+    if (worldKey === 'finale') {
+      stationaryBlocks = [];
+      objectives = [
+        { id: 0, stageIdx: 0, x: stages[0].x, y: stages[0].baseY - 44 * scale, r: 15, label: '⚡', done: false },
+        { id: 1, stageIdx: 2, x: stages[2].x, y: stages[2].baseY - 44 * scale, r: 15, label: '⚡', done: false },
+        { id: 2, stageIdx: 3, x: stages[3].x, y: stages[3].baseY - 44 * scale, r: 15, label: '⚡', done: false },
+        { id: 3, stageIdx: 4, x: stages[4].x, y: stages[4].baseY - 44 * scale, r: 15, label: '⚡', done: false },
+        { id: 4, stageIdx: 5, x: stages[5].x, y: stages[5].baseY - 46 * scale, r: 17, label: '⚡', done: false },
+      ];
+      objectiveStep = 0;
+      stages[3].collapsing = true;
+      stages[4].collapsing = true;
+      stages[5].collapsing = true;
+      stages[0].sway = 1;
+      stages[2].sway = -1;
+      barriers = [
+        { x: cx - 260 * scale, y: cy + 28 * scale, h: 72 * scale, dir: 1, speed: 190 * scale, hitCd: 0 },
+      ];
+    } else if (worldKey === 'echo') {
       stationaryBlocks = [];
       objectives = [
         { id: 0, stageIdx: 0, x: stages[0].x, y: stages[0].baseY - 44 * scale, r: 16, label: '◎', done: false },
@@ -987,17 +1005,25 @@
       document.querySelectorAll('[data-pattern]').forEach((b) => {
         b.classList.toggle('active', b.dataset.pattern === patternKey);
       });
-    } else if (worldKey === 'sub') {
-      // Rapid beat changes in Level 3: Subwoofer Underground
-      const tempos = [128, 136, 144];
+    } else if (worldKey === 'finale') {
+      // Irregular tempo & enormous Bassquake shockwaves
+      const tempos = [134, 146, 156];
       bpm = tempos[(tempos.indexOf(bpm) + 1) % tempos.length];
       bpmSlider.value = String(bpm);
       bpmValue.textContent = String(bpm);
       beatClock.setBpm(bpm);
-      patternKey = patternKey === 'dub' ? 'break' : 'dub';
+      const pats = ['break', 'four', 'dub'];
+      patternKey = pats[(pats.indexOf(patternKey) + 1) % pats.length];
       document.querySelectorAll('[data-pattern]').forEach((b) => {
         b.classList.toggle('active', b.dataset.pattern === patternKey);
       });
+      spawnShockwave(width * 0.5, height * 0.52, THEMES[themeKey].a, Math.min(width, height) * 0.72, 6, {
+        isPhysical: true,
+        intensity: 1.4,
+        force: 580,
+        alpha: 0.95,
+      });
+      spawnReaction('BASSQUAKE!', width * 0.5, height * 0.3, THEMES[themeKey].c);
     }
     // Every 4-bar musical phrase: celebratory drop burst
     const t = THEMES[themeKey];
@@ -1180,23 +1206,36 @@
           spawnReaction(objectiveStep >= 2 ? 'LEVEL CLEAR! ★' : 'OBJ 1 CLEAR!', activeObj.x, activeObj.y - 36, theme.c);
         }
       }
-    } else if (worldKey === 'rooftop' || worldKey === 'sub' || worldKey === 'echo') {
+    } else if (worldKey === 'rooftop' || worldKey === 'sub' || worldKey === 'echo' || worldKey === 'finale') {
       objectives.forEach((obj) => {
         if (obj.done) return;
         if (Math.hypot(hero.x - obj.x, hero.y - obj.y) <= hero.radius + obj.r + 8) {
           obj.done = true;
           objectiveStep++;
-          rhythmScore += 350;
+          rhythmScore += 400;
           if (rhythmScoreEl) rhythmScoreEl.textContent = String(rhythmScore);
           spawnShockwave(obj.x, obj.y, theme.c, 160, 3.5);
           spawnParticles(obj.x, obj.y, theme.c, 20, 220);
           const cleared = objectiveStep >= objectives.length;
           if (cleared) {
-            rhythmScore += 650;
+            rhythmScore += 1000;
             if (rhythmScoreEl) rhythmScoreEl.textContent = String(rhythmScore);
           }
-          playStageChime(cleared ? 2.4 : 1.7);
-          spawnReaction(cleared ? (worldKey === 'echo' ? 'ECHO CLEAR! ★' : worldKey === 'sub' ? 'SUB CLEAR! ★' : 'ROOFTOP CLEAR! ★') : 'TARGET +350!', obj.x, obj.y - 36, theme.c);
+          playStageChime(cleared ? 2.5 : 1.75);
+          spawnReaction(
+            cleared
+              ? worldKey === 'finale'
+                ? 'FINALE CLEAR! ★'
+                : worldKey === 'echo'
+                ? 'ECHO CLEAR! ★'
+                : worldKey === 'sub'
+                ? 'SUB CLEAR! ★'
+                : 'ROOFTOP CLEAR! ★'
+              : 'TARGET +400!',
+            obj.x,
+            obj.y - 36,
+            theme.c
+          );
         }
       });
     }
@@ -2234,7 +2273,7 @@
   }
 
   function drawBedroomObjectives(theme) {
-    if (worldKey !== 'bedroom' && worldKey !== 'rooftop' && worldKey !== 'sub' && worldKey !== 'echo') return;
+    if (worldKey !== 'bedroom' && worldKey !== 'rooftop' && worldKey !== 'sub' && worldKey !== 'echo' && worldKey !== 'finale') return;
     // Stationary vinyl-crate blocks
     stationaryBlocks.forEach((blk) => {
       ctx.save();
@@ -2256,7 +2295,7 @@
     // Sequential Launch Objective beacons (Bedroom) or Simultaneous Stars (Rooftop)
     objectives.forEach((obj, idx) => {
       if (obj.done) return;
-      const isCurrent = worldKey === 'rooftop' || worldKey === 'sub' || worldKey === 'echo' || idx === objectiveStep;
+      const isCurrent = worldKey === 'rooftop' || worldKey === 'sub' || worldKey === 'echo' || worldKey === 'finale' || idx === objectiveStep;
       const pulse = Math.sin(totalTime * 6) * 4;
       ctx.save();
       ctx.translate(obj.x, obj.y + Math.sin(totalTime * 3 + idx) * 5);
@@ -2550,7 +2589,25 @@
     const color = overdrive ? theme.c : timing.color;
 
     // Delayed reflected echo pulse in Level 4: Echo Chamber
-    if (worldKey === 'echo') {
+    if (worldKey === 'finale') {
+      stationaryBlocks = [];
+      objectives = [
+        { id: 0, stageIdx: 0, x: stages[0].x, y: stages[0].baseY - 44 * scale, r: 15, label: '⚡', done: false },
+        { id: 1, stageIdx: 2, x: stages[2].x, y: stages[2].baseY - 44 * scale, r: 15, label: '⚡', done: false },
+        { id: 2, stageIdx: 3, x: stages[3].x, y: stages[3].baseY - 44 * scale, r: 15, label: '⚡', done: false },
+        { id: 3, stageIdx: 4, x: stages[4].x, y: stages[4].baseY - 44 * scale, r: 15, label: '⚡', done: false },
+        { id: 4, stageIdx: 5, x: stages[5].x, y: stages[5].baseY - 46 * scale, r: 17, label: '⚡', done: false },
+      ];
+      objectiveStep = 0;
+      stages[3].collapsing = true;
+      stages[4].collapsing = true;
+      stages[5].collapsing = true;
+      stages[0].sway = 1;
+      stages[2].sway = -1;
+      barriers = [
+        { x: cx - 260 * scale, y: cy + 28 * scale, h: 72 * scale, dir: 1, speed: 190 * scale, hitCd: 0 },
+      ];
+    } else if (worldKey === 'echo') {
       const mirrorX = width - hero.x;
       const mirrorY = hero.y;
       setTimeout(() => {
@@ -2734,6 +2791,11 @@
       if (worldKey === 'bedroom') {
         bpm = 108;
         patternKey = 'four';
+      } else if (worldKey === 'finale') {
+        bpm = 142;
+        patternKey = 'break';
+        themeKey = 'acid';
+        applyThemeVars();
       } else if (worldKey === 'echo') {
         bpm = 126;
         patternKey = 'dub';

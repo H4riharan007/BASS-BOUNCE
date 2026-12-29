@@ -96,11 +96,11 @@
   let width = 1;
   let height = 1;
   let dpr = Math.min(window.devicePixelRatio || 1, 2);
-  let worldKey = 'rooftop';
+  let worldKey = 'sub';
   let themeKey = 'neon';
-  let patternKey = 'four';
+  let patternKey = 'dub';
   let costumeKey = 'dj';
-  let bpm = 122;
+  let bpm = 132;
   let bassBoost = false;
   let obstaclesEnabled = true;
   let audioPlaying = false;
@@ -681,6 +681,24 @@
       barriers = [
         { x: cx - 240 * scale, y: cy + 28 * scale, h: 64 * scale, dir: 1, speed: 150 * scale, hitCd: 0 },
       ];
+    } else if (worldKey === 'sub') {
+      stationaryBlocks = [];
+      // Chained bouncing diamond targets across the subterranean arena
+      objectives = [
+        { id: 0, stageIdx: 0, x: stages[0].x, y: stages[0].baseY - 44 * scale, r: 15, label: '◆', done: false },
+        { id: 1, stageIdx: 3, x: stages[3].x, y: stages[3].baseY - 44 * scale, r: 15, label: '◆', done: false },
+        { id: 2, stageIdx: 5, x: stages[5].x, y: stages[5].baseY - 46 * scale, r: 17, label: '◆', done: false },
+        { id: 3, stageIdx: 4, x: stages[4].x, y: stages[4].baseY - 44 * scale, r: 15, label: '◆', done: false },
+      ];
+      objectiveStep = 0;
+      barriers = [
+        { x: cx - 260 * scale, y: cy + 28 * scale, h: 68 * scale, dir: 1, speed: 175 * scale, hitCd: 0 },
+      ];
+      // Mark upper decks as collapsing platforms in Level 3
+      stages[3].collapsing = true;
+      stages[4].collapsing = true;
+      stages[3].collapseTimer = 0;
+      stages[4].collapseTimer = 0;
     } else {
       stationaryBlocks = [];
       objectives = [];
@@ -955,6 +973,17 @@
       document.querySelectorAll('[data-pattern]').forEach((b) => {
         b.classList.toggle('active', b.dataset.pattern === patternKey);
       });
+    } else if (worldKey === 'sub') {
+      // Rapid beat changes in Level 3: Subwoofer Underground
+      const tempos = [128, 136, 144];
+      bpm = tempos[(tempos.indexOf(bpm) + 1) % tempos.length];
+      bpmSlider.value = String(bpm);
+      bpmValue.textContent = String(bpm);
+      beatClock.setBpm(bpm);
+      patternKey = patternKey === 'dub' ? 'break' : 'dub';
+      document.querySelectorAll('[data-pattern]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.pattern === patternKey);
+      });
     }
     // Every 4-bar musical phrase: celebratory drop burst
     const t = THEMES[themeKey];
@@ -995,6 +1024,21 @@
     // Update floating stages (locked strictly to musical beat phase)
     const beatAngle = getMusicalBeats() * Math.PI;
     stages.forEach((st) => {
+      if (st.collapseTimer > 0) {
+        st.collapseTimer -= dt;
+        if (st.collapseTimer <= 0) {
+          st.collapsed = true;
+          st.respawnTimer = 2.4;
+          spawnParticles(st.x, st.y, THEMES[themeKey].a, 14, 180);
+        }
+      }
+      if (st.collapsed) {
+        st.respawnTimer -= dt;
+        if (st.respawnTimer <= 0) {
+          st.collapsed = false;
+          st.pulse = 0.9;
+        }
+      }
       const bob = Math.sin(beatAngle * 0.5 + st.phase) * 8;
       const recoil = st.pulse * 6;
       st.y = st.baseY + bob + recoil;
@@ -1119,7 +1163,7 @@
           spawnReaction(objectiveStep >= 2 ? 'LEVEL CLEAR! ★' : 'OBJ 1 CLEAR!', activeObj.x, activeObj.y - 36, theme.c);
         }
       }
-    } else if (worldKey === 'rooftop') {
+    } else if (worldKey === 'rooftop' || worldKey === 'sub') {
       objectives.forEach((obj) => {
         if (obj.done) return;
         if (Math.hypot(hero.x - obj.x, hero.y - obj.y) <= hero.radius + obj.r + 8) {
@@ -1135,7 +1179,7 @@
             if (rhythmScoreEl) rhythmScoreEl.textContent = String(rhythmScore);
           }
           playStageChime(cleared ? 2.4 : 1.7);
-          spawnReaction(cleared ? 'ROOFTOP CLEAR! ★' : 'STAR +350!', obj.x, obj.y - 36, theme.c);
+          spawnReaction(cleared ? (worldKey === 'sub' ? 'SUB CLEAR! ★' : 'ROOFTOP CLEAR! ★') : 'TARGET +350!', obj.x, obj.y - 36, theme.c);
         }
       });
     }
@@ -1292,15 +1336,19 @@
     if (hero.x < -30) hero.x = width + 30;
     if (hero.x > width + 30) hero.x = -30;
 
-    // Stage collisions (one-way floating platforms)
+    // Stage collisions (one-way floating platforms, respecting collapsing decks)
     hero.grounded = false;
     if (hero.vy >= 0) {
       for (let i = 0; i < stages.length; i++) {
         const st = stages[i];
+        if (st.collapsed) continue;
         const halfW = st.w * 0.5 - 6;
         const topY = st.y - st.h * 0.5;
         if (hero.x >= st.x - halfW && hero.x <= st.x + halfW) {
           if (prevY + hero.radius <= topY + 14 && hero.y + hero.radius >= topY) {
+            if (st.collapsing && !st.collapseTimer) {
+              st.collapseTimer = 0.55; // Brief shake before collapsing
+            }
             hero.y = topY - hero.radius;
             const impact = hero.vy;
             hero.vy = 0;
@@ -1686,6 +1734,7 @@
   }
 
   function drawStage(st, theme) {
+    if (st.collapsed) return;
     const hw = st.w * 0.5;
     const hh = st.h * 0.5;
     const accentColor = theme[st.accent];
@@ -2168,7 +2217,7 @@
   }
 
   function drawBedroomObjectives(theme) {
-    if (worldKey !== 'bedroom' && worldKey !== 'rooftop') return;
+    if (worldKey !== 'bedroom' && worldKey !== 'rooftop' && worldKey !== 'sub') return;
     // Stationary vinyl-crate blocks
     stationaryBlocks.forEach((blk) => {
       ctx.save();
@@ -2190,7 +2239,7 @@
     // Sequential Launch Objective beacons (Bedroom) or Simultaneous Stars (Rooftop)
     objectives.forEach((obj, idx) => {
       if (obj.done) return;
-      const isCurrent = worldKey === 'rooftop' || idx === objectiveStep;
+      const isCurrent = worldKey === 'rooftop' || worldKey === 'sub' || idx === objectiveStep;
       const pulse = Math.sin(totalTime * 6) * 4;
       ctx.save();
       ctx.translate(obj.x, obj.y + Math.sin(totalTime * 3 + idx) * 5);
@@ -2653,9 +2702,14 @@
       if (worldKey === 'bedroom') {
         bpm = 108;
         patternKey = 'four';
-      } else if (worldKey === 'rooftop') {
-        bpm = 122;
-        patternKey = 'four';
+      } else if (worldKey === 'rooftop' || worldKey === 'sub') {
+        if (worldKey === 'rooftop') {
+          bpm = 122;
+          patternKey = 'four';
+        } else {
+          bpm = 132;
+          patternKey = 'dub';
+        }
       } else {
         bpm = 124;
       }

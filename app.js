@@ -128,6 +128,16 @@
     return beatClock.beatPhase <= windowSize || beatClock.beatPhase >= 1 - windowSize;
   }
 
+  function isZoneHot(st) {
+    const b = beatClock.beat + 1; // 1..4
+    const p = beatClock.beatPhase;
+    if (st.zoneType === 'odd') return b === 1 || b === 3;
+    if (st.zoneType === 'even') return b === 2 || b === 4;
+    if (st.zoneType === 'offbeat') return Math.abs(p - 0.5) < 0.24;
+    if (st.zoneType === 'bar') return b === 1 && (p < 0.45 || p > 0.8);
+    return p < 0.26 || p > 0.74;
+  }
+
   function updateSyncStreak(hit) {
     if (hit) {
       syncStreak++;
@@ -384,6 +394,8 @@
         pulse: 0,
         pitch: 1.0,
         accent: 'b',
+        zoneType: 'odd',
+        zoneLabel: '1·3',
       },
       {
         id: 'main-stage',
@@ -399,6 +411,8 @@
         pulse: 0,
         pitch: 0.75,
         accent: 'a',
+        zoneType: 'beat',
+        zoneLabel: 'BEAT',
       },
       {
         id: 'right-deck',
@@ -414,6 +428,8 @@
         pulse: 0,
         pitch: 1.25,
         accent: 'c',
+        zoneType: 'even',
+        zoneLabel: '2·4',
       },
       {
         id: 'upper-left',
@@ -429,6 +445,8 @@
         pulse: 0,
         pitch: 1.5,
         accent: 'c',
+        zoneType: 'offbeat',
+        zoneLabel: 'AND',
       },
       {
         id: 'upper-right',
@@ -444,6 +462,8 @@
         pulse: 0,
         pitch: 1.75,
         accent: 'b',
+        zoneType: 'offbeat',
+        zoneLabel: 'AND',
       },
       {
         id: 'crown-stage',
@@ -459,6 +479,8 @@
         pulse: 0,
         pitch: 2.0,
         accent: 'a',
+        zoneType: 'bar',
+        zoneLabel: 'DROP',
       },
     ];
 
@@ -1071,6 +1093,29 @@
                 spawnShockwave(hero.x, topY, theme[st.accent], 95, 2.5);
                 spawnReaction(Math.random() < 0.5 ? 'WHOA!' : 'THUMP!', hero.x, hero.y - 36, theme[st.accent]);
               }
+              // Musical Landing Zone timed bounce reward!
+              if (isZoneHot(st) && st.zoneType !== 'beat') {
+                const isBarZone = st.zoneType === 'bar';
+                const bonus = isBarZone ? 3 : 1;
+                syncStreak += bonus;
+                if (syncStreakEl) {
+                  syncStreakEl.textContent = `×${syncStreak}`;
+                  syncStreakEl.style.color = theme.c;
+                }
+                hero.vy = isBarZone ? -670 : -520;
+                hero.grounded = false;
+                applySquash(0.68, 1.48, -2.5, 3.8);
+                hero.mood = 'hype';
+                hero.moodTimer = 0.5;
+                spawnShockwave(hero.x, topY, theme.c, isBarZone ? 160 : 115, 3.5);
+                spawnReaction(
+                  isBarZone ? 'BAR DROP +3!' : st.zoneType === 'offbeat' ? 'OFF-BEAT!' : 'ZONE HIT!',
+                  hero.x,
+                  hero.y - 44,
+                  theme.c
+                );
+                playStageChime(st.pitch * 1.25);
+              }
               playStageChime(st.pitch);
             }
             break;
@@ -1419,17 +1464,18 @@
     const hw = st.w * 0.5;
     const hh = st.h * 0.5;
     const accentColor = theme[st.accent];
+    const hot = isZoneHot(st);
 
     ctx.save();
     ctx.translate(st.x, st.y);
 
-    // Under-stage glowing hover ring
+    // Under-stage glowing hover ring (flares when musical zone is HOT)
     const hoverGlow = ctx.createRadialGradient(0, hh + 6, 6, 0, hh + 12, hw * 0.92);
-    hoverGlow.addColorStop(0, hexToRgba(accentColor, 0.35 + st.pulse * 0.4));
+    hoverGlow.addColorStop(0, hexToRgba(accentColor, (hot ? 0.58 : 0.25) + st.pulse * 0.35));
     hoverGlow.addColorStop(1, 'transparent');
     ctx.fillStyle = hoverGlow;
     ctx.beginPath();
-    ctx.ellipse(0, hh + 10, hw * 0.85, 16, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, hh + 10, hw * 0.85, hot ? 20 : 14, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Stage body (beveled floating slab)
@@ -1444,12 +1490,12 @@
 
     // Glowing top deck
     roundRect(ctx, -hw, -hh - 5, st.w, 12, 6);
-    ctx.fillStyle = theme.stageTop;
+    ctx.fillStyle = hot ? hexToRgba(accentColor, 0.28) : theme.stageTop;
     ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = hot ? 3 : 2;
+    ctx.strokeStyle = hot ? '#ffffff' : accentColor;
     ctx.shadowColor = accentColor;
-    ctx.shadowBlur = 12 + st.pulse * 18;
+    ctx.shadowBlur = (hot ? 22 : 10) + st.pulse * 18;
     ctx.stroke();
     ctx.shadowBlur = 0;
 
@@ -1465,12 +1511,21 @@
       const tx = -hw + padX + i * (tileW + gap);
       const dist = st.ripple >= 0 ? Math.abs(i - st.ripple) : 99;
       const waveHit = Math.max(0, 1 - Math.abs(st.rippleAge - dist) * 0.8);
-      const ambient = 0.2 + 0.15 * Math.sin(totalTime * 4 + i * 0.6 + st.phase);
+      const ambient = (hot ? 0.45 : 0.16) + 0.15 * Math.sin(totalTime * 4 + i * 0.6 + st.phase);
       const glow = Math.min(1, ambient + st.pulse * 0.45 + waveHit * 0.85);
 
       ctx.fillStyle = hexToRgba(accentColor, glow);
       roundRect(ctx, tx, tileY, tileW, tileH, 3);
       ctx.fill();
+    }
+
+    // Musical zone interval badge
+    if (st.zoneLabel) {
+      ctx.font = '800 9px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = hot ? '#ffffff' : hexToRgba(accentColor, 0.72);
+      ctx.fillText(st.zoneLabel, 0, hh + 9);
     }
 
     ctx.restore();

@@ -77,6 +77,7 @@
   const ctx = canvas.getContext('2d');
   const beatDot = document.getElementById('beatDot');
   const clockReadout = document.getElementById('clockReadout');
+  const syncStreakEl = document.getElementById('syncStreak');
   const beatPipEls = Array.from(document.querySelectorAll('#beatPips .pip'));
   const tapTempoBtn = document.getElementById('tapTempoBtn');
   const bpmSlider = document.getElementById('bpmSlider');
@@ -108,6 +109,27 @@
   let totalTime = 0;
   let screenShake = 0;
   let beatPulsePhase = 0;
+  let syncStreak = 0;
+
+  function getMusicalBeats() {
+    return (beatClock.bar - 1) * beatClock.beatsPerBar + beatClock.beat + beatClock.beatPhase;
+  }
+
+  function isOnBeat(windowSize = 0.22) {
+    return beatClock.beatPhase <= windowSize || beatClock.beatPhase >= 1 - windowSize;
+  }
+
+  function updateSyncStreak(hit) {
+    if (hit) {
+      syncStreak++;
+    } else {
+      syncStreak = 0;
+    }
+    if (syncStreakEl) {
+      syncStreakEl.textContent = `×${syncStreak}`;
+      syncStreakEl.style.color = syncStreak >= 4 ? THEMES[themeKey].c : THEMES[themeKey].b;
+    }
+  }
 
   // Visual objects
   let stages = [];
@@ -828,18 +850,19 @@
     bassEnergy = Math.max(0, bassEnergy - dt * 3.1);
     screenShake = Math.max(0, screenShake - dt * 22);
 
-    // Update floating stages
+    // Update floating stages (locked strictly to musical beat phase)
+    const beatAngle = getMusicalBeats() * Math.PI;
     stages.forEach((st) => {
-      const bob = Math.sin(totalTime * 1.9 + st.phase) * 7;
+      const bob = Math.sin(beatAngle * 0.5 + st.phase) * 8;
       const recoil = st.pulse * 6;
       st.y = st.baseY + bob + recoil;
       st.pulse = Math.max(0, st.pulse - dt * 3.5);
-      st.rippleAge += dt * 7.5;
+      st.rippleAge += dt * (beatClock.bpm / 16);
     });
 
-    // Update oversized speakers
+    // Update oversized speakers (hover in lockstep with BPM)
     speakers.forEach((sp) => {
-      sp.y = sp.baseY + Math.sin(totalTime * 1.4 + sp.phase) * 8;
+      sp.y = sp.baseY + Math.sin(beatAngle * 0.5 + sp.phase) * 9;
       sp.punch = Math.max(0, sp.punch - dt * 5.2);
     });
 
@@ -1029,22 +1052,29 @@
       spawnReaction('OOPS!', hero.x, hero.y - 36, theme.a);
     }
 
-    // Jump trigger (with super-bounce timing window right after landing)
+    // Jump trigger (with on-beat sync bonus + super-bounce timing window)
     if (hero.jumpBuffer > 0 && hero.coyoteTimer > 0) {
       const superBounce = performance.now() - hero.lastLandTime < 190;
-      hero.vy = superBounce ? -620 : -520;
+      const onBeat = isOnBeat(0.24);
+      updateSyncStreak(onBeat);
+      const lift = superBounce ? -620 : onBeat ? -565 : -510;
+      hero.vy = lift;
       hero.grounded = false;
       hero.coyoteTimer = 0;
       hero.jumpBuffer = 0;
-      applySquash(superBounce ? 0.66 : 0.74, superBounce ? 1.48 : 1.34, -2.4, 3.6);
-      hero.mood = superBounce ? 'hype' : 'jump';
-      hero.moodTimer = 0.42;
-      spawnParticles(hero.x, hero.y + hero.radius, superBounce ? theme.c : theme.b, superBounce ? 16 : 10, superBounce ? 220 : 140);
+      applySquash(superBounce || onBeat ? 0.68 : 0.75, superBounce || onBeat ? 1.46 : 1.32, -2.4, 3.6);
+      hero.mood = superBounce || onBeat ? 'hype' : 'jump';
+      hero.moodTimer = 0.44;
+      const fxColor = superBounce ? theme.c : onBeat ? theme.b : theme.a;
+      spawnParticles(hero.x, hero.y + hero.radius, fxColor, superBounce || onBeat ? 16 : 9, 200);
       if (superBounce) {
-        spawnShockwave(hero.x, hero.y + hero.radius, theme.c, 110, 3);
+        spawnShockwave(hero.x, hero.y + hero.radius, theme.c, 115, 3);
         spawnReaction('SUPER!', hero.x, hero.y - 40, theme.c);
+      } else if (onBeat) {
+        spawnShockwave(hero.x, hero.y + hero.radius, theme.b, 90, 2.2);
+        spawnReaction(syncStreak >= 4 ? `SYNC ×${syncStreak}!` : 'ON-BEAT!', hero.x, hero.y - 40, theme.b);
       }
-      playKick(superBounce ? 1.05 : 0.65);
+      playKick(superBounce || onBeat ? 1.0 : 0.65);
     }
 
     // Mid-air mood
@@ -1162,9 +1192,9 @@
     ctx.strokeStyle = theme.grid;
     ctx.lineWidth = 1;
 
-    // Horizontal perspective lines moving toward viewer
+    // Horizontal perspective lines moving strictly per beat
     const lines = 9;
-    const scroll = (totalTime * (bpm / 120) * 0.65) % 1;
+    const scroll = beatClock.beatPhase;
     for (let i = 0; i < lines; i++) {
       const p = (i + scroll) / lines;
       const y = horizonY + Math.pow(p, 1.95) * (height - horizonY);
@@ -1234,9 +1264,10 @@
     ctx.save();
     ctx.translate(cx, cy);
 
-    // Outer dashed spinning vinyl ring
+    // Outer dashed spinning vinyl ring (1 full rotation every 8 beats)
+    const musicalBeats = getMusicalBeats();
     ctx.save();
-    ctx.rotate(totalTime * 0.22);
+    ctx.rotate((musicalBeats / 8) * Math.PI * 2);
     ctx.strokeStyle = hexToRgba(theme.b, 0.2 + kickEnergy * 0.22);
     ctx.lineWidth = 2;
     ctx.setLineDash([18, 22, 6, 22]);
@@ -1245,9 +1276,9 @@
     ctx.stroke();
     ctx.restore();
 
-    // Inner counter-rotating ring
+    // Inner counter-rotating ring (1 full rotation every 4 beats / 1 bar)
     ctx.save();
-    ctx.rotate(-totalTime * 0.34);
+    ctx.rotate(-(musicalBeats / 4) * Math.PI * 2);
     ctx.strokeStyle = hexToRgba(theme.a, 0.22 + snareEnergy * 0.25);
     ctx.lineWidth = 1.5;
     ctx.setLineDash([8, 16]);
@@ -1394,6 +1425,17 @@
   }
 
   function drawHero(theme) {
+    // Diegetic Beat-Sync Ring (contracts toward hero as next beat approaches)
+    const ringR = hero.radius + 8 + (1 - beatClock.beatPhase) * 18;
+    const onBeatNow = isOnBeat(0.2);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(hero.x, hero.y, ringR, 0, Math.PI * 2);
+    ctx.strokeStyle = hexToRgba(onBeatNow ? theme.c : theme.b, onBeatNow ? 0.65 : 0.22);
+    ctx.lineWidth = onBeatNow ? 2.5 : 1.5;
+    ctx.stroke();
+    ctx.restore();
+
     // Motion trail
     for (let i = hero.trail.length - 1; i >= 0; i--) {
       const pt = hero.trail[i];
@@ -1859,16 +1901,21 @@
 
   function triggerHeroBlast() {
     const theme = THEMES[themeKey];
+    const onBeat = isOnBeat(0.24);
+    updateSyncStreak(onBeat);
     const origin = { x: stages[1].x, y: stages[1].y - 10 };
-    spawnShockwave(origin.x, origin.y, theme.a, Math.min(width, height) * 0.62, 5, {
+    spawnShockwave(origin.x, origin.y, onBeat ? theme.c : theme.a, Math.min(width, height) * (onBeat ? 0.68 : 0.58), 5, {
       isPhysical: true,
-      intensity: 1.35,
-      force: 640,
+      intensity: onBeat ? 1.55 : 1.25,
+      force: onBeat ? 690 : 610,
       alpha: 0.95,
     });
-    spawnParticles(origin.x, origin.y, theme.c, 22, 260);
-    screenShake = Math.max(screenShake, 10);
-    playKick(1.3);
+    if (onBeat) {
+      spawnReaction('PERFECT BLAST!', hero.x, hero.y - 44, theme.c);
+    }
+    spawnParticles(origin.x, origin.y, theme.c, onBeat ? 26 : 18, 260);
+    screenShake = Math.max(screenShake, onBeat ? 12 : 9);
+    playKick(onBeat ? 1.4 : 1.2);
   }
 
   window.addEventListener('keydown', (e) => {

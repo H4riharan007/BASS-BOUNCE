@@ -267,6 +267,10 @@
     stageIndex: 1,
     facing: 1,
     lastLandTime: 0,
+    spinAngle: 0,
+    spinVel: 0,
+    canTrick: true,
+    didTrick: false,
   };
 
   function spawnReaction(text, x, y, color) {
@@ -1444,6 +1448,16 @@
             hero.vy = 0;
             hero.grounded = true;
             hero.coyoteTimer = 0.14;
+            hero.canTrick = true;
+            hero.spinAngle = 0;
+            hero.spinVel = 0;
+            if (hero.didTrick) {
+              hero.didTrick = false;
+              rhythmScore += 100;
+              if (rhythmScoreEl) rhythmScoreEl.textContent = String(rhythmScore);
+              spawnReaction(syncStreak >= 4 ? 'SHOWSTOPPER!' : 'STYLE POSE!', hero.x, hero.y - 46, theme.c);
+              spawnShockwave(hero.x, topY, theme.c, 110, 2.5);
+            }
             hero.stageIndex = i;
             if (impact > 180) {
               const hard = impact > 460;
@@ -1559,6 +1573,15 @@
       ? (hero.vx / 420) * 0.24 + Math.sin(totalTime * 6.5) * 0.06 * hero.grooveSide
       : (hero.vx / 420) * 0.34;
     hero.tilt += (targetTilt - hero.tilt) * Math.min(1, dt * 12);
+
+    // Spin animation decay
+    if (hero.spinVel > 0.1) {
+      hero.spinAngle += hero.spinVel * dt;
+      hero.spinVel *= Math.pow(0.18, dt);
+    } else {
+      hero.spinAngle = 0;
+      hero.spinVel = 0;
+    }
 
     // Running foot phase & arm wave
     hero.stepPhase += (Math.abs(hero.vx) * 0.045 + (hero.grounded ? 0.5 : 1.5)) * dt * 6;
@@ -1998,7 +2021,7 @@
 
     ctx.save();
     ctx.translate(hero.x, hero.y);
-    ctx.rotate(hero.tilt);
+    ctx.rotate(hero.tilt + hero.spinAngle);
     ctx.scale(hero.squashX, hero.squashY);
 
     const r = hero.radius;
@@ -2713,6 +2736,20 @@
     if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = true;
     if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
       e.preventDefault();
+      // Mid-air rhythmic spin trick!
+      if (!hero.grounded && hero.canTrick && !e.repeat) {
+        hero.canTrick = false;
+        hero.didTrick = true;
+        hero.spinVel = Math.PI * 6;
+        hero.vy = Math.min(hero.vy, -190);
+        hero.mood = 'hype';
+        hero.moodTimer = 0.45;
+        rhythmScore += 50;
+        if (rhythmScoreEl) rhythmScoreEl.textContent = String(rhythmScore);
+        spawnParticles(hero.x, hero.y, THEMES[themeKey].c, 12, 170);
+        spawnReaction('SPIN!', hero.x, hero.y - 38, THEMES[themeKey].b);
+        playStageChime(2.1);
+      }
       keys.jump = true;
     }
     if (e.code === 'KeyB' && !e.repeat) {

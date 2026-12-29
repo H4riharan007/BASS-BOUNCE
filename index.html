@@ -18,7 +18,7 @@
       <div class="brand-pulse" id="beatDot"></div>
       <div class="brand-text">
         <span class="brand-title">BASS BOUNCE</span>
-        <span class="brand-sub">ACT 04 · PHASE 19 — PERFORMANCE ABILITIES</span>
+        <span class="brand-sub">ACT 04 · PHASE 20 — CHALLENGE EDITOR</span>
       </div>
     </div>
 
@@ -109,6 +109,9 @@
 
       <div class="dock-divider"></div>
 
+      <button id="editorToggleBtn" class="chip chip-boost" type="button" title="Toggle Musical Challenge Editor">
+        ✎ EDITOR
+      </button>
       <button id="obstaclesBtn" class="chip chip-boost active" type="button" title="Toggle Soundwave Obstacles">
         〰 OBSTACLES
       </button>
@@ -130,6 +133,21 @@
       <span><kbd>↓</kbd> Fast-Fall</span>
     </div>
   </footer>
+
+  <aside id="editorPanel" style="display:none; position:fixed; top:76px; right:24px; z-index:20; width:310px; padding:12px 14px; border-radius:16px; background:rgba(14,9,28,0.84); border:1px solid rgba(255,255,255,0.16); backdrop-filter:blur(14px); box-shadow:0 12px 36px rgba(0,0,0,0.55); font-size:11px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <strong style="letter-spacing:0.12em;">CHALLENGE EDITOR</strong>
+      <button id="editorCloseBtn" class="chip" type="button" style="padding:3px 8px;">✕</button>
+    </div>
+    <div style="color:rgba(255,255,255,0.65); font-size:10px; margin-bottom:4px;">KICK SEQUENCE (16 STEPS)</div>
+    <div id="kickGrid" style="display:grid; grid-template-columns:repeat(8,1fr); gap:4px; margin-bottom:10px;"></div>
+    <div style="color:rgba(255,255,255,0.65); font-size:10px; margin-bottom:4px;">SNARE SEQUENCE (16 STEPS)</div>
+    <div id="snareGrid" style="display:grid; grid-template-columns:repeat(8,1fr); gap:4px; margin-bottom:10px;"></div>
+    <div style="display:flex; gap:6px; justify-content:space-between;">
+      <button id="addTargetBtn" class="chip active" type="button" style="flex:1;">+ TARGET ★</button>
+      <button id="clearTargetsBtn" class="chip" type="button" style="flex:1;">CLEAR ★</button>
+    </div>
+  </aside>
 
   <script src="app.js"></script>
 </body>

@@ -2948,6 +2948,81 @@
     }
   });
 
+  // ---------- Musical Challenge Editor ----------
+  const editorToggleBtn = document.getElementById('editorToggleBtn');
+  const editorPanel = document.getElementById('editorPanel');
+  const editorCloseBtn = document.getElementById('editorCloseBtn');
+  const kickGrid = document.getElementById('kickGrid');
+  const snareGrid = document.getElementById('snareGrid');
+  const addTargetBtn = document.getElementById('addTargetBtn');
+  const clearTargetsBtn = document.getElementById('clearTargetsBtn');
+
+  function renderEditorGrids() {
+    if (!kickGrid || !snareGrid) return;
+    const pat = PATTERNS[patternKey];
+    kickGrid.innerHTML = '';
+    snareGrid.innerHTML = '';
+    for (let i = 0; i < 16; i++) {
+      const kb = document.createElement('button');
+      kb.type = 'button';
+      kb.className = 'chip' + (pat.kick[i] ? ' active' : '');
+      kb.style.padding = '5px 0';
+      kb.textContent = String(i + 1);
+      kb.addEventListener('click', () => {
+        pat.kick[i] = pat.kick[i] ? 0 : 1;
+        renderEditorGrids();
+      });
+      kickGrid.appendChild(kb);
+
+      const sb = document.createElement('button');
+      sb.type = 'button';
+      sb.className = 'chip' + (pat.snare[i] ? ' active' : '');
+      sb.style.padding = '5px 0';
+      sb.textContent = String(i + 1);
+      sb.addEventListener('click', () => {
+        pat.snare[i] = pat.snare[i] ? 0 : 1;
+        renderEditorGrids();
+      });
+      snareGrid.appendChild(sb);
+    }
+  }
+
+  if (editorToggleBtn && editorPanel) {
+    editorToggleBtn.addEventListener('click', () => {
+      const open = editorPanel.style.display === 'none';
+      editorPanel.style.display = open ? 'block' : 'none';
+      editorToggleBtn.classList.toggle('active', open);
+      if (open) renderEditorGrids();
+    });
+  }
+  if (editorCloseBtn && editorPanel) {
+    editorCloseBtn.addEventListener('click', () => {
+      editorPanel.style.display = 'none';
+      if (editorToggleBtn) editorToggleBtn.classList.remove('active');
+    });
+  }
+  if (addTargetBtn) {
+    addTargetBtn.addEventListener('click', () => {
+      const st = stages[Math.floor(Math.random() * stages.length)];
+      objectives.push({
+        id: Date.now(),
+        stageIdx: 0,
+        x: st.x + (Math.random() - 0.5) * 60,
+        y: st.baseY - 46,
+        r: 15,
+        label: '★',
+        done: false,
+      });
+      spawnReaction('TARGET ADDED!', hero.x, hero.y - 40, THEMES[themeKey].c);
+    });
+  }
+  if (clearTargetsBtn) {
+    clearTargetsBtn.addEventListener('click', () => {
+      objectives = [];
+      objectiveStep = 0;
+    });
+  }
+
   // Boot
   applyThemeVars();
   resize();

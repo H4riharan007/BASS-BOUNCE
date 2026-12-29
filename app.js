@@ -200,7 +200,7 @@
     hero.syVel = kickY;
   }
 
-  const keys = { left: false, right: false, jump: false };
+  const keys = { left: false, right: false, jump: false, down: false };
 
   // ---------- Web Audio Engine ----------
   let audioCtx = null;
@@ -1006,8 +1006,8 @@
       if (p.age >= p.life) particles.splice(i, 1);
     }
 
-    // Update Hero (First-Beat Character)
-    const moveAccel = 1400;
+    // Update Hero (First-Beat Character) — Expressive aerial & trajectory physics
+    const moveAccel = hero.grounded ? 1500 : 1150;
     if (keys.left) {
       hero.vx -= moveAccel * dt;
       hero.facing = -1;
@@ -1016,11 +1016,25 @@
       hero.vx += moveAccel * dt;
       hero.facing = 1;
     }
-    hero.vx *= hero.grounded ? Math.pow(0.08, dt) : Math.pow(0.28, dt);
-    hero.vx = Math.max(-420, Math.min(420, hero.vx));
+    hero.vx *= hero.grounded ? Math.pow(0.08, dt) : Math.pow(0.36, dt);
+    hero.vx = Math.max(-460, Math.min(460, hero.vx));
 
     const prevY = hero.y;
-    hero.vy += 980 * dt; // Gravity
+    // Variable gravity: softer near apex for hang-time, heavier when releasing jump early, fast-fall on Down/S
+    let gravity = 980;
+    if (!hero.grounded) {
+      if (keys.down) {
+        gravity = 1950;
+        hero.vy = Math.max(hero.vy, 360);
+      } else if (Math.abs(hero.vy) < 110) {
+        gravity = 760; // Apex hang-time for crisp aerial correction
+      } else if (hero.vy < 0 && !keys.jump) {
+        gravity = 1520; // Short-hop cut when releasing jump early
+      } else if (hero.vy > 0) {
+        gravity = 1120; // Snappy descent
+      }
+    }
+    hero.vy += gravity * dt;
     hero.x += hero.vx * dt;
     hero.y += hero.vy * dt;
 
@@ -1487,6 +1501,51 @@
       ctx.shadowColor = sweet ? theme.c : theme.a;
       ctx.shadowBlur = sweet ? 18 : 10;
       ctx.stroke();
+      ctx.restore();
+    }
+
+    // Landing reticle projected onto the floating stage directly below hero
+    if (!hero.grounded) {
+      let bestStage = null;
+      let bestDist = Infinity;
+      for (let i = 0; i < stages.length; i++) {
+        const st = stages[i];
+        const topY = st.y - st.h * 0.5;
+        if (topY > hero.y && Math.abs(hero.x - st.x) <= st.w * 0.5 - 4) {
+          const d = topY - hero.y;
+          if (d < bestDist) {
+            bestDist = d;
+            bestStage = topY;
+          }
+        }
+      }
+      if (bestStage !== null) {
+        const scale = Math.max(0.35, 1 - bestDist / 420);
+        ctx.save();
+        ctx.fillStyle = hexToRgba(theme.b, 0.38 * scale);
+        ctx.beginPath();
+        ctx.ellipse(hero.x, bestStage + 1, hero.radius * (0.95 * scale + 0.25), 4.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Dotted trajectory preview arc while charging a pulse
+    if (charge.active && charge.level > 0.05) {
+      const aimX = keys.left ? -1 : keys.right ? 1 : hero.facing;
+      const vx0 = aimX * (180 + charge.level * 260) + hero.vx * 0.35;
+      const vy0 = -(380 + charge.level * 280);
+      ctx.save();
+      for (let i = 1; i <= 10; i++) {
+        const t = i * 0.065;
+        const px = hero.x + vx0 * t;
+        const py = hero.y + vy0 * t + 0.5 * 980 * t * t;
+        const a = (1 - i / 11) * 0.72;
+        ctx.fillStyle = hexToRgba(charge.level >= 0.82 ? theme.c : theme.b, a);
+        ctx.beginPath();
+        ctx.arc(px, py, 3.2 - i * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
 
@@ -2028,6 +2087,7 @@
   window.addEventListener('keydown', (e) => {
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
     if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+    if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = true;
     if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
       e.preventDefault();
       keys.jump = true;
@@ -2040,6 +2100,7 @@
   window.addEventListener('keyup', (e) => {
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
     if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+    if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = false;
     if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') keys.jump = false;
     if (e.code === 'KeyB') {
       releaseCharge();

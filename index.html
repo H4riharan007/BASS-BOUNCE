@@ -18,7 +18,7 @@
       <div class="brand-pulse" id="beatDot"></div>
       <div class="brand-text">
         <span class="brand-title">BASS BOUNCE</span>
-        <span class="brand-sub">ACT 04 · PHASE 20 — CHALLENGE EDITOR</span>
+        <span class="brand-sub">ACT 05 · PHASE 21 — PERFORMANCE RANKING</span>
       </div>
     </div>
 
@@ -47,6 +47,9 @@
         <span class="bpm-value" id="bpmValue">124</span>
         <button id="tapTempoBtn" class="btn-tap" type="button" title="Tap to set BPM">TAP</button>
       </div>
+      <button id="rankBtn" class="chip chip-boost" type="button" title="View Performance Grade">
+        🏆 RANK
+      </button>
       <button id="audioToggle" class="btn-primary" type="button">
         <span class="btn-icon" id="audioIcon">▶</span>
         <span id="audioLabel">PLAY BEAT</span>
@@ -147,6 +150,13 @@
       <button id="addTargetBtn" class="chip active" type="button" style="flex:1;">+ TARGET ★</button>
       <button id="clearTargetsBtn" class="chip" type="button" style="flex:1;">CLEAR ★</button>
     </div>
+  </aside>
+
+  <aside id="rankPanel" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:30; width:300px; padding:18px 20px; border-radius:20px; background:rgba(12,7,26,0.92); border:1px solid rgba(255,255,255,0.2); backdrop-filter:blur(16px); box-shadow:0 20px 60px rgba(0,0,0,0.7); text-align:center;">
+    <div style="font-size:10px; letter-spacing:0.18em; color:rgba(255,255,255,0.6); margin-bottom:4px;">PERFORMANCE GRADE</div>
+    <div id="rankGrade" style="font-size:52px; font-weight:900; line-height:1; color:#b8ff00; text-shadow:0 0 24px rgba(184,255,0,0.5); margin-bottom:12px;">A</div>
+    <div id="rankBreakdown" style="font-size:12px; line-height:1.8; color:rgba(255,255,255,0.86); margin-bottom:14px;"></div>
+    <button id="rankCloseBtn" class="chip active" type="button" style="width:100%;">CLOSE</button>
   </aside>
 
   <script src="app.js"></script>

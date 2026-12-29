@@ -3023,6 +3023,43 @@
     });
   }
 
+  // ---------- Performance Ranking System (Phase 21) ----------
+  const rankBtn = document.getElementById('rankBtn');
+  const rankPanel = document.getElementById('rankPanel');
+  const rankGradeEl = document.getElementById('rankGrade');
+  const rankBreakdownEl = document.getElementById('rankBreakdown');
+  const rankCloseBtn = document.getElementById('rankCloseBtn');
+
+  function openRankCard() {
+    if (!rankPanel || !rankGradeEl || !rankBreakdownEl) return;
+    const total = judgeStats.perfect + judgeStats.good + judgeStats.miss;
+    const weighted = judgeStats.perfect * 1.0 + judgeStats.good * 0.65;
+    const acc = total > 0 ? Math.round((weighted / total) * 100) : 100;
+    const composite = acc * 0.5 + Math.min(30, syncStreak * 3) + Math.min(20, Math.floor(rhythmScore / 150));
+
+    let grade = 'C';
+    if (composite >= 92) grade = 'S+';
+    else if (composite >= 82) grade = 'S';
+    else if (composite >= 68) grade = 'A';
+    else if (composite >= 52) grade = 'B';
+
+    rankGradeEl.textContent = grade;
+    rankGradeEl.style.color = grade.startsWith('S') ? THEMES[themeKey].c : grade === 'A' ? THEMES[themeKey].b : THEMES[themeKey].a;
+    rankBreakdownEl.innerHTML =
+      `Precision: <strong>${acc}%</strong><br>` +
+      `Perfect / Good / Miss: <strong>${judgeStats.perfect} / ${judgeStats.good} / ${judgeStats.miss}</strong><br>` +
+      `Sync Streak: <strong>×${syncStreak}</strong><br>` +
+      `Total Score: <strong>${rhythmScore}</strong>`;
+    rankPanel.style.display = 'block';
+  }
+
+  if (rankBtn) rankBtn.addEventListener('click', openRankCard);
+  if (rankCloseBtn && rankPanel) {
+    rankCloseBtn.addEventListener('click', () => {
+      rankPanel.style.display = 'none';
+    });
+  }
+
   // Boot
   applyThemeVars();
   resize();

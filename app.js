@@ -96,10 +96,11 @@
   let width = 1;
   let height = 1;
   let dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let worldKey = 'bedroom';
   let themeKey = 'neon';
   let patternKey = 'four';
   let costumeKey = 'dj';
-  let bpm = 124;
+  let bpm = 108;
   let bassBoost = false;
   let obstaclesEnabled = true;
   let audioPlaying = false;
@@ -215,6 +216,9 @@
   let barriers = [];
   let membranes = [];
   let hazardZones = [];
+  let stationaryBlocks = [];
+  let objectives = [];
+  let objectiveStep = 0; // 0 = OBJ 1, 1 = OBJ 2, 2 = CLEAR!
   let floatingGlyphs = [];
   let ambientMotes = [];
 
@@ -653,11 +657,16 @@
     barriers = [
       { x: cx - 260 * scale, y: cy + 28 * scale, h: 64 * scale, dir: 1, speed: 135 * scale, hitCd: 0 },
     ];
-    // 3. Hazardous Frequency Zones (telegraph before firing on target beats)
-    hazardZones = [
-      { x: cx - 220 * scale, y: cy - 30 * scale, w: 84 * scale, h: 12 * scale, activeBeat: 2 },
-      { x: cx + 220 * scale, y: cy - 30 * scale, w: 84 * scale, h: 12 * scale, activeBeat: 4 },
+    // Stationary Obstacles & Two Sequential Launch Objectives for Level 1: Bedroom Beats
+    stationaryBlocks = [
+      { x: cx - 125 * scale, y: stages[1].baseY - stages[1].h * 0.5 - 15 * scale, w: 30 * scale, h: 30 * scale, label: 'LP' },
+      { x: cx + 125 * scale, y: stages[1].baseY - stages[1].h * 0.5 - 15 * scale, w: 30 * scale, h: 30 * scale, label: 'LP' },
     ];
+    objectives = [
+      { id: 0, stageIdx: 3, x: stages[3].x, y: stages[3].baseY - 46 * scale, r: 18, label: '1', done: false },
+      { id: 1, stageIdx: 4, x: stages[4].x, y: stages[4].baseY - 46 * scale, r: 18, label: '2', done: false },
+    ];
+    objectiveStep = 0;
   }
 
   function resize() {
@@ -1050,8 +1059,41 @@
       if (sw.alpha <= 0 || sw.r >= sw.maxR) shockwaves.splice(i, 1);
     }
 
+    // Check Level 1: Bedroom Beats stationary blocks & sequential launch objectives
+    if (worldKey === 'bedroom') {
+      stationaryBlocks.forEach((blk) => {
+        if (Math.abs(hero.x - blk.x) < blk.w * 0.5 + hero.radius && Math.abs(hero.y - blk.y) < blk.h * 0.5 + hero.radius) {
+          if (hero.vy > 0 && hero.y < blk.y) {
+            hero.y = blk.y - blk.h * 0.5 - hero.radius;
+            hero.vy = -420;
+            hero.grounded = false;
+            applySquash(0.76, 1.32, -1.8, 2.5);
+            spawnParticles(blk.x, blk.y - blk.h * 0.5, theme.c, 8, 130);
+            playStageChime(1.2);
+          } else {
+            hero.vx = (hero.x < blk.x ? -1 : 1) * 180;
+          }
+        }
+      });
+
+      const activeObj = objectives[objectiveStep];
+      if (activeObj && !activeObj.done) {
+        const dist = Math.hypot(hero.x - activeObj.x, hero.y - activeObj.y);
+        if (dist <= hero.radius + activeObj.r + 8) {
+          activeObj.done = true;
+          objectiveStep++;
+          rhythmScore += 500;
+          if (rhythmScoreEl) rhythmScoreEl.textContent = String(rhythmScore);
+          spawnShockwave(activeObj.x, activeObj.y, theme.c, 180, 4, { isPhysical: false });
+          spawnParticles(activeObj.x, activeObj.y, theme.c, 24, 240);
+          playStageChime(objectiveStep >= 2 ? 2.2 : 1.75);
+          spawnReaction(objectiveStep >= 2 ? 'LEVEL CLEAR! ★' : 'OBJ 1 CLEAR!', activeObj.x, activeObj.y - 36, theme.c);
+        }
+      }
+    }
+
     // Update Soundwave Obstacles (Phase 09)
-    if (obstaclesEnabled) {
+    if (obstaclesEnabled && worldKey !== 'bedroom') {
       const bNum = beatClock.beat + 1;
       const cx = width * 0.5;
       const halfSpan = Math.min(width * 0.42, 420);
@@ -2077,8 +2119,70 @@
     ctx.restore();
   }
 
+  function drawBedroomObjectives(theme) {
+    if (worldKey !== 'bedroom') return;
+    // Stationary vinyl-crate blocks
+    stationaryBlocks.forEach((blk) => {
+      ctx.save();
+      ctx.translate(blk.x, blk.y);
+      roundRect(ctx, -blk.w * 0.5, -blk.h * 0.5, blk.w, blk.h, 6);
+      ctx.fillStyle = '#24143a';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = theme.b;
+      ctx.stroke();
+      ctx.font = '800 9px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = theme.c;
+      ctx.fillText(blk.label, 0, 1);
+      ctx.restore();
+    });
+
+    // Sequential Launch Objective beacons
+    objectives.forEach((obj, idx) => {
+      if (obj.done) return;
+      const isCurrent = idx === objectiveStep;
+      const pulse = Math.sin(totalTime * 6) * 4;
+      ctx.save();
+      ctx.translate(obj.x, obj.y + Math.sin(totalTime * 3 + idx) * 5);
+      if (isCurrent) {
+        ctx.beginPath();
+        ctx.arc(0, 0, obj.r + 8 + pulse, 0, Math.PI * 2);
+        ctx.strokeStyle = hexToRgba(theme.c, 0.75);
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, obj.r, 0, Math.PI * 2);
+      ctx.fillStyle = isCurrent ? theme.c : 'rgba(255,255,255,0.18)';
+      ctx.shadowColor = isCurrent ? theme.c : 'transparent';
+      ctx.shadowBlur = isCurrent ? 18 : 0;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.font = '900 13px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isCurrent ? '#090512' : '#ffffff';
+      ctx.fillText(obj.label, 0, 1);
+      ctx.restore();
+    });
+
+    // Subtle clear badge when both objectives are hit
+    if (objectiveStep >= objectives.length && objectives.length > 0) {
+      ctx.save();
+      ctx.font = '900 14px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = theme.c;
+      ctx.shadowColor = theme.c;
+      ctx.shadowBlur = 14;
+      ctx.fillText('★ BEDROOM BEATS CLEAR! CLICK WORLD TO REPLAY ★', width * 0.5, 92);
+      ctx.restore();
+    }
+  }
+
   function drawObstacles(theme) {
-    if (!obstaclesEnabled) return;
+    if (!obstaclesEnabled || worldKey === 'bedroom') return;
     const bNum = beatClock.beat + 1;
 
     // 1. Vibrating Speaker Membranes
@@ -2230,6 +2334,7 @@
     drawShockwaves();
     speakers.forEach((sp) => drawSpeaker(sp, theme));
     stages.forEach((st) => drawStage(st, theme));
+    drawBedroomObjectives(theme);
     drawObstacles(theme);
     drawMiniBots(theme);
     drawHero(theme);
@@ -2489,6 +2594,24 @@
       document.querySelectorAll('[data-pattern]').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       patternKey = btn.dataset.pattern;
+    });
+  });
+
+  document.querySelectorAll('[data-world]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-world]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      worldKey = btn.dataset.world;
+      if (worldKey === 'bedroom') {
+        bpm = 108;
+        patternKey = 'four';
+      } else {
+        bpm = 124;
+      }
+      bpmSlider.value = String(bpm);
+      bpmValue.textContent = String(bpm);
+      beatClock.setBpm(bpm);
+      buildWorld();
     });
   });
 

@@ -84,6 +84,7 @@
   const audioToggle = document.getElementById('audioToggle');
   const audioIcon = document.getElementById('audioIcon');
   const audioLabel = document.getElementById('audioLabel');
+  const blastBtn = document.getElementById('blastBtn');
   const bassBoostBtn = document.getElementById('bassBoostBtn');
 
   // ---------- State ----------
@@ -115,6 +116,7 @@
   let particles = [];
   let shockwaves = [];
   let reactionPops = [];
+  let miniBots = [];
   let floatingGlyphs = [];
   let ambientMotes = [];
 
@@ -523,6 +525,13 @@
       hero.vx = 0;
       hero.vy = 0;
     }
+
+    // Spawn nearby mini groove bots so shockwaves launch multiple characters
+    miniBots = [
+      { id: 'bot-0', stageIdx: 0, x: stages[0].x, y: stages[0].y - 40, vx: 0, vy: 0, r: 12, accent: 'b', squashX: 1, squashY: 1, stunned: 0 },
+      { id: 'bot-1', stageIdx: 2, x: stages[2].x, y: stages[2].y - 40, vx: 0, vy: 0, r: 12, accent: 'c', squashX: 1, squashY: 1, stunned: 0 },
+      { id: 'bot-2', stageIdx: 5, x: stages[5].x, y: stages[5].y - 36, vx: 0, vy: 0, r: 11, accent: 'a', squashX: 1, squashY: 1, stunned: 0 },
+    ];
   }
 
   function resize() {
@@ -538,8 +547,57 @@
   }
 
   // ---------- FX Helpers ----------
-  function spawnShockwave(x, y, color, maxR = 190, lineW = 3) {
-    shockwaves.push({ x, y, r: 16, maxR, alpha: 0.85, color, lineW });
+  function spawnShockwave(x, y, color, maxR = 190, lineW = 3, opts = {}) {
+    shockwaves.push({
+      x,
+      y,
+      r: 16,
+      maxR,
+      alpha: opts.alpha ?? 0.9,
+      color,
+      lineW,
+      isPhysical: Boolean(opts.isPhysical),
+      intensity: opts.intensity ?? 1.0,
+      force: opts.force ?? 520,
+      hitIds: new Set(),
+    });
+  }
+
+  function applyWaveImpulse(sw, body, id, isHero = false) {
+    if (!sw.isPhysical || sw.hitIds.has(id)) return;
+    const dx = body.x - sw.x;
+    const dy = body.y - sw.y;
+    const dist = Math.hypot(dx, dy);
+    const band = Math.max(26, sw.maxR * 0.14);
+
+    if (Math.abs(dist - sw.r) <= band && dist <= sw.maxR) {
+      sw.hitIds.add(id);
+      const proximity = Math.max(0.18, 1 - dist / sw.maxR);
+      const boostMul = bassBoost ? 1.28 : 1.0;
+      const impulse = sw.force * sw.intensity * proximity * boostMul;
+
+      const nx = dist > 4 ? dx / dist : (Math.random() - 0.5) * 0.6;
+      const ny = dist > 4 ? dy / dist : -1;
+
+      body.vx += nx * impulse * 0.85;
+      body.vy = Math.min(body.vy + ny * impulse * 0.72 - impulse * 0.45, -180 * proximity);
+
+      if (isHero) {
+        hero.grounded = false;
+        applySquash(0.72, 1.38, -2.0, 3.0);
+        hero.mood = impulse > 360 ? 'hype' : 'jump';
+        hero.moodTimer = 0.48;
+        screenShake = Math.max(screenShake, Math.min(12, impulse * 0.018));
+        if (impulse > 260) {
+          spawnReaction(impulse > 460 ? 'LAUNCH!' : 'BOOM!', body.x, body.y - 36, sw.color);
+        }
+      } else {
+        body.squashX = 0.74;
+        body.squashY = 1.34;
+        body.stunned = 0.35;
+      }
+      spawnParticles(body.x, body.y, sw.color, isHero ? 10 : 6, 170);
+    }
   }
 
   function spawnParticles(x, y, color, count = 12, speed = 190) {
@@ -822,12 +880,59 @@
       }
     });
 
-    // Update shockwaves
+    // Update shockwaves & apply physical impulses
     for (let i = shockwaves.length - 1; i >= 0; i--) {
       const sw = shockwaves[i];
-      sw.r += (sw.maxR - sw.r) * Math.min(1, dt * 6.5) + dt * 45;
-      sw.alpha -= dt * 1.8;
+      sw.r += (sw.maxR - sw.r) * Math.min(1, dt * 6.5) + dt * 68;
+      sw.alpha -= dt * (sw.isPhysical ? 1.45 : 1.8);
+      if (sw.isPhysical) {
+        applyWaveImpulse(sw, hero, 'hero', true);
+        for (let j = 0; j < miniBots.length; j++) {
+          applyWaveImpulse(sw, miniBots[j], miniBots[j].id, false);
+        }
+      }
       if (sw.alpha <= 0 || sw.r >= sw.maxR) shockwaves.splice(i, 1);
+    }
+
+    // Update nearby mini groove bots
+    for (let i = 0; i < miniBots.length; i++) {
+      const b = miniBots[i];
+      b.vy += 880 * dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.vx *= Math.pow(0.32, dt);
+      b.squashX += (1 - b.squashX) * Math.min(1, dt * 10);
+      b.squashY += (1 - b.squashY) * Math.min(1, dt * 10);
+      b.stunned = Math.max(0, b.stunned - dt);
+
+      if (b.x < -20) b.x = width + 20;
+      if (b.x > width + 20) b.x = -20;
+
+      // Land on stages
+      if (b.vy >= 0) {
+        for (let s = 0; s < stages.length; s++) {
+          const st = stages[s];
+          const topY = st.y - st.h * 0.5;
+          if (Math.abs(b.x - st.x) <= st.w * 0.5 - 4 && b.y + b.r >= topY && b.y + b.r <= topY + 20) {
+            b.y = topY - b.r;
+            if (b.vy > 180) {
+              b.squashX = 1.28;
+              b.squashY = 0.72;
+            }
+            // Idle groove hop on kick
+            b.vy = kickEnergy > 0.75 ? -160 : 0;
+            break;
+          }
+        }
+      }
+      // Respawn on home stage if knocked offscreen
+      if (b.y > height + 80) {
+        const home = stages[b.stageIdx] || stages[1];
+        b.x = home.x;
+        b.y = home.y - 46;
+        b.vx = 0;
+        b.vy = 0;
+      }
     }
 
     // Update particles
@@ -1603,13 +1708,51 @@
   function drawShockwaves() {
     ctx.save();
     shockwaves.forEach((sw) => {
+      const a = Math.max(0, sw.alpha);
       ctx.beginPath();
       ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
-      ctx.strokeStyle = hexToRgba(sw.color, Math.max(0, sw.alpha));
-      ctx.lineWidth = sw.lineW;
+      ctx.strokeStyle = hexToRgba(sw.color, a);
+      ctx.lineWidth = sw.isPhysical ? sw.lineW + 1.5 : sw.lineW;
+      if (sw.isPhysical) {
+        ctx.shadowColor = sw.color;
+        ctx.shadowBlur = 16;
+      }
       ctx.stroke();
+
+      // Secondary inner echo ring for physical bass shockwaves
+      if (sw.isPhysical && sw.r > 28) {
+        ctx.shadowBlur = 0;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.r - 12, 0, Math.PI * 2);
+        ctx.strokeStyle = hexToRgba('#ffffff', a * 0.45);
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
     });
     ctx.restore();
+  }
+
+  function drawMiniBots(theme) {
+    miniBots.forEach((b) => {
+      const c = theme[b.accent];
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.scale(b.squashX, b.squashY);
+      ctx.shadowColor = c;
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      ctx.arc(0, 0, b.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      // Cute eyes
+      ctx.fillStyle = '#090512';
+      ctx.beginPath();
+      ctx.arc(-3.5, -1, 1.8, 0, Math.PI * 2);
+      ctx.arc(3.5, -1, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
   }
 
   function drawParticles() {
@@ -1661,6 +1804,7 @@
     drawShockwaves();
     speakers.forEach((sp) => drawSpeaker(sp, theme));
     stages.forEach((st) => drawStage(st, theme));
+    drawMiniBots(theme);
     drawHero(theme);
     drawParticles();
     drawReactionPops();
@@ -1713,6 +1857,20 @@
   // ---------- Input & UI Bindings ----------
   window.addEventListener('resize', resize);
 
+  function triggerHeroBlast() {
+    const theme = THEMES[themeKey];
+    const origin = { x: stages[1].x, y: stages[1].y - 10 };
+    spawnShockwave(origin.x, origin.y, theme.a, Math.min(width, height) * 0.62, 5, {
+      isPhysical: true,
+      intensity: 1.35,
+      force: 640,
+      alpha: 0.95,
+    });
+    spawnParticles(origin.x, origin.y, theme.c, 22, 260);
+    screenShake = Math.max(screenShake, 10);
+    playKick(1.3);
+  }
+
   window.addEventListener('keydown', (e) => {
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
     if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
@@ -1720,7 +1878,14 @@
       e.preventDefault();
       keys.jump = true;
     }
+    if (e.code === 'KeyB' && !e.repeat) {
+      triggerHeroBlast();
+    }
   });
+
+  if (blastBtn) {
+    blastBtn.addEventListener('click', triggerHeroBlast);
+  }
 
   window.addEventListener('keyup', (e) => {
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
@@ -1739,7 +1904,7 @@
       if (Math.abs(px - sp.x) <= sp.w * 0.55 && Math.abs(py - sp.y) <= sp.h * 0.55) {
         sp.punch = 1.25;
         screenShake = 8;
-        spawnShockwave(sp.x, sp.y, theme.a, 240, 4);
+        spawnShockwave(sp.x, sp.y, theme.a, 340, 4.5, { isPhysical: true, intensity: 1.25, force: 600 });
         spawnParticles(px, py, theme.b, 18, 240);
         playKick(1.2);
         return;
@@ -1752,21 +1917,17 @@
         st.pulse = 1;
         st.ripple = Math.max(0, Math.min(st.tiles - 1, Math.floor(((px - (st.x - st.w * 0.5)) / st.w) * st.tiles)));
         st.rippleAge = 0;
-        spawnShockwave(px, py, theme[st.accent], 180, 3);
+        spawnShockwave(px, py, theme[st.accent], 260, 3.5, { isPhysical: true, intensity: 1.0, force: 480 });
         spawnParticles(px, py, theme[st.accent], 14, 190);
         playStageChime(st.pitch);
-        // Hop hero toward clicked stage
-        hero.vx = Math.max(-360, Math.min(360, (px - hero.x) * 2.2));
-        hero.vy = -440;
-        hero.grounded = false;
         return;
       }
     }
 
-    // Anywhere else: emit a bass pulse
-    spawnShockwave(px, py, theme.b, 150, 2.5);
-    spawnParticles(px, py, theme.a, 10, 150);
-    playHat(1.1);
+    // Anywhere else: drop a physical bass shockwave bomb
+    spawnShockwave(px, py, theme.b, 280, 3.5, { isPhysical: true, intensity: 1.1, force: 520 });
+    spawnParticles(px, py, theme.a, 12, 170);
+    playKick(0.85);
   });
 
   audioToggle.addEventListener('click', async () => {

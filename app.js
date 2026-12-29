@@ -321,15 +321,30 @@
     analyser.connect(audioCtx.destination);
   }
 
+  // Per-world sonic identities (contrasting bass waveforms, filters & kick punch)
+  const WORLD_AUDIO = {
+    bedroom: { bassWave: 'triangle', filterPeak: 420, kickStart: 112, kickEnd: 44, q: 2.5 },
+    rooftop: { bassWave: 'sawtooth', filterPeak: 780, kickStart: 155, kickEnd: 38, q: 4.5 },
+    sub:     { bassWave: 'square',   filterPeak: 560, kickStart: 175, kickEnd: 32, q: 6.0 },
+    echo:    { bassWave: 'sine',     filterPeak: 920, kickStart: 135, kickEnd: 42, q: 5.0 },
+    finale:  { bassWave: 'sawtooth', filterPeak: 1150, kickStart: 190, kickEnd: 30, q: 6.5 },
+    sandbox: { bassWave: 'sawtooth', filterPeak: 660, kickStart: 145, kickEnd: 38, q: 4.5 },
+  };
+
+  function getWorldAudio() {
+    return WORLD_AUDIO[worldKey] || WORLD_AUDIO.sandbox;
+  }
+
   function playKick(strength = 1) {
     if (!audioPlaying || !audioCtx) return;
     const t = audioCtx.currentTime;
+    const wa = getWorldAudio();
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
     osc.type = 'sine';
-    const peak = bassBoost ? 165 : 140;
+    const peak = bassBoost ? wa.kickStart + 25 : wa.kickStart;
     osc.frequency.setValueAtTime(peak, t);
-    osc.frequency.exponentialRampToValueAtTime(38, t + 0.14);
+    osc.frequency.exponentialRampToValueAtTime(wa.kickEnd, t + 0.14);
     gain.gain.setValueAtTime(0.95 * strength, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
     osc.connect(gain);
@@ -405,20 +420,21 @@
   function playBassNote(freq) {
     if (!audioPlaying || !audioCtx || freq <= 0) return;
     const t = audioCtx.currentTime;
+    const wa = getWorldAudio();
     const osc = audioCtx.createOscillator();
     const sub = audioCtx.createOscillator();
     const filter = audioCtx.createBiquadFilter();
     const gain = audioCtx.createGain();
 
-    osc.type = 'sawtooth';
+    osc.type = wa.bassWave;
     osc.frequency.setValueAtTime(freq, t);
     sub.type = 'sine';
     sub.frequency.setValueAtTime(freq, t);
 
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(bassBoost ? 950 : 620, t);
+    filter.frequency.setValueAtTime(bassBoost ? wa.filterPeak * 1.35 : wa.filterPeak, t);
     filter.frequency.exponentialRampToValueAtTime(140, t + 0.22);
-    filter.Q.value = 4.5;
+    filter.Q.value = wa.q;
 
     gain.gain.setValueAtTime(0.32, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);

@@ -18,15 +18,25 @@
       <div class="brand-pulse" id="beatDot"></div>
       <div class="brand-text">
         <span class="brand-title">BASS BOUNCE</span>
-        <span class="brand-sub">ACT 01 · PHASE 02 — CHARACTER PERSONALITY</span>
+        <span class="brand-sub">ACT 01 · PHASE 03 — BEAT CLOCK</span>
       </div>
     </div>
 
     <div class="hud-actions">
+      <div class="clock-pill" title="Current Bar : Beat">
+        <span class="clock-readout" id="clockReadout">01:1</span>
+        <div class="beat-pips" id="beatPips">
+          <span class="pip"></span>
+          <span class="pip"></span>
+          <span class="pip"></span>
+          <span class="pip"></span>
+        </div>
+      </div>
       <div class="bpm-pill" title="Adjust Tempo (BPM)">
         <span class="bpm-label">BPM</span>
         <input type="range" id="bpmSlider" min="90" max="160" value="124" />
         <span class="bpm-value" id="bpmValue">124</span>
+        <button id="tapTempoBtn" class="btn-tap" type="button" title="Tap to set BPM">TAP</button>
       </div>
       <button id="audioToggle" class="btn-primary" type="button">
         <span class="btn-icon" id="audioIcon">▶</span>
@@ -51,6 +61,16 @@
         <button class="chip active" data-pattern="four">4/4 HOUSE</button>
         <button class="chip" data-pattern="break">BREAKBEAT</button>
         <button class="chip" data-pattern="dub">DEEP DUB</button>
+      </div>
+
+      <div class="dock-divider"></div>
+
+      <div class="dock-group">
+        <span class="dock-label">SUBDIV</span>
+        <button class="chip" data-subdiv="1">1/4</button>
+        <button class="chip" data-subdiv="2">1/8</button>
+        <button class="chip active" data-subdiv="4">1/16</button>
+        <button class="chip" data-subdiv="3">1/8T</button>
       </div>
 
       <div class="dock-divider"></div>

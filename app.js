@@ -76,6 +76,9 @@
   const canvas = document.getElementById('playground');
   const ctx = canvas.getContext('2d');
   const beatDot = document.getElementById('beatDot');
+  const clockReadout = document.getElementById('clockReadout');
+  const beatPipEls = Array.from(document.querySelectorAll('#beatPips .pip'));
+  const tapTempoBtn = document.getElementById('tapTempoBtn');
   const bpmSlider = document.getElementById('bpmSlider');
   const bpmValue = document.getElementById('bpmValue');
   const audioToggle = document.getElementById('audioToggle');
@@ -616,22 +619,149 @@
     stepIndex = (stepIndex + 1) % 16;
   }
 
+  // ---------- Precise Internal Beat Clock ----------
+  class BeatClock {
+    constructor(initialBpm = 124, beatsPerBar = 4, subdivision = 4) {
+      this.bpm = initialBpm;
+      this.beatsPerBar = beatsPerBar;
+      this.subdivision = subdivision; // 1 = 1/4, 2 = 1/8, 3 = 1/8T, 4 = 1/16
+      this.step = 0;                  // Current subdivision index inside the bar
+      this.beat = 0;                  // Current beat index inside the bar (0..3)
+      this.bar = 1;                   // 1-indexed bar number
+      this.totalSteps = 0;
+      this.beatPhase = 0;             // 0..1 progress inside quarter-note beat
+      this.subPhase = 0;              // 0..1 progress inside current subdivision
+      this.lastTickSec = performance.now() / 1000;
+      this.accumSec = 0;
+      this.listeners = { subdivision: [], beat: [], bar: [], phrase4: [] };
+    }
+
+    on(event, fn) {
+      if (this.listeners[event]) this.listeners[event].push(fn);
+    }
+
+    emit(event, payload) {
+      const list = this.listeners[event];
+      if (!list) return;
+      for (let i = 0; i < list.length; i++) list[i](payload);
+    }
+
+    getBeatDurationSec() {
+      return 60 / this.bpm;
+    }
+
+    getSubDurationSec() {
+      return this.getBeatDurationSec() / this.subdivision;
+    }
+
+    setBpm(nextBpm) {
+      this.bpm = Math.max(90, Math.min(160, Math.round(nextBpm)));
+    }
+
+    setSubdivision(sub) {
+      this.subdivision = sub;
+      this.step = this.beat * this.subdivision;
+      this.accumSec = 0;
+    }
+
+    tick(nowSec) {
+      const dt = Math.max(0, Math.min(0.1, nowSec - this.lastTickSec));
+      this.lastTickSec = nowSec;
+      this.accumSec += dt;
+
+      const subDur = this.getSubDurationSec();
+      let safety = 0;
+      while (this.accumSec >= subDur && safety < 4) {
+        this.accumSec -= subDur;
+        safety++;
+
+        const stepsPerBar = this.beatsPerBar * this.subdivision;
+        const isBeatStart = this.step % this.subdivision === 0;
+        const isBarStart = this.step === 0;
+        const isPhrase4Start = isBarStart && (this.bar - 1) % 4 === 0 && this.totalSteps > 0;
+
+        const payload = {
+          bar: this.bar,
+          beat: this.beat + 1,
+          step: this.step,
+          stepsPerBar,
+          subdivision: this.subdivision,
+          bpm: this.bpm,
+          // Map current subdivision to 16-step groove index
+          grooveStep: Math.floor((this.step / stepsPerBar) * 16) % 16,
+        };
+
+        this.emit('subdivision', payload);
+        if (isBeatStart) this.emit('beat', payload);
+        if (isBarStart) this.emit('bar', payload);
+        if (isPhrase4Start) this.emit('phrase4', payload);
+
+        this.totalSteps++;
+        this.step = (this.step + 1) % stepsPerBar;
+        this.beat = Math.floor(this.step / this.subdivision);
+        if (this.step === 0) this.bar++;
+      }
+
+      this.subPhase = Math.max(0, Math.min(1, this.accumSec / subDur));
+      const beatAccum = (this.step % this.subdivision) * subDur + this.accumSec;
+      this.beatPhase = Math.max(0, Math.min(1, beatAccum / this.getBeatDurationSec()));
+    }
+  }
+
+  const beatClock = new BeatClock(bpm, 4, 4);
+
+  // Sync HUD clock readout & LED pips on every beat
+  beatClock.on('beat', ({ bar, beat }) => {
+    const barStr = String(bar).padStart(2, '0');
+    clockReadout.textContent = `${barStr}:${beat}`;
+    beatPipEls.forEach((pip, idx) => {
+      pip.classList.toggle('active', idx === beat - 1);
+      pip.classList.toggle('downbeat', idx === 0);
+    });
+  });
+
+  // Synchronized musical interval events
+  beatClock.on('bar', ({ bar }) => {
+    // Sweep spotlight & flash crown stage every bar
+    if (stages[5]) {
+      stages[5].pulse = 1;
+      stages[5].ripple = 2;
+      stages[5].rippleAge = 0;
+    }
+    if (bar > 1) {
+      spawnShockwave(width * 0.5, height * 0.52, THEMES[themeKey].b, Math.min(width, height) * 0.42, 2);
+    }
+  });
+
+  beatClock.on('phrase4', () => {
+    // Every 4-bar musical phrase: celebratory drop burst
+    const t = THEMES[themeKey];
+    spawnParticles(hero.x, hero.y - 10, t.c, 22, 260);
+    spawnReaction('DROP!', hero.x, hero.y - 44, t.c);
+    screenShake = Math.max(screenShake, 9);
+  });
+
+  beatClock.on('subdivision', ({ grooveStep, step, subdivision }) => {
+    // Always trigger on the 16-step groove grid when running at 1/16,
+    // or on every active subdivision for coarser/triplet feels.
+    if (subdivision === 4 || step % 1 === 0) {
+      stepIndex = grooveStep;
+      triggerBeatStep();
+    }
+  });
+
   // ---------- Update ----------
   function update(dt) {
     totalTime += dt;
     const theme = THEMES[themeKey];
 
-    // Step sequencer timing
-    const stepMs = (60 / bpm / 4) * 1000;
-    const now = performance.now();
-    if (now - lastStepTime >= stepMs) {
-      lastStepTime += stepMs;
-      // Avoid burst if tab was backgrounded
-      if (now - lastStepTime > stepMs * 2) lastStepTime = now;
-      triggerBeatStep();
+    // Advance precise beat clock (anchored to Web Audio time when playing)
+    const nowSec = audioPlaying && audioCtx ? audioCtx.currentTime : performance.now() / 1000;
+    if (Math.abs(nowSec - beatClock.lastTickSec) > 0.5) {
+      beatClock.lastTickSec = nowSec;
     }
-
-    beatPulsePhase = ((now - lastStepTime) / stepMs) % 1;
+    beatClock.tick(nowSec);
+    beatPulsePhase = beatClock.beatPhase;
 
     // Decay energies
     kickEnergy = Math.max(0, kickEnergy - dt * 3.8);
@@ -1653,6 +1783,40 @@
   bpmSlider.addEventListener('input', (e) => {
     bpm = Number(e.target.value);
     bpmValue.textContent = String(bpm);
+    beatClock.setBpm(bpm);
+  });
+
+  // Tap Tempo (average of last 4 taps)
+  let tapTimes = [];
+  tapTempoBtn.addEventListener('click', () => {
+    const now = performance.now();
+    if (tapTimes.length > 0 && now - tapTimes[tapTimes.length - 1] > 2000) {
+      tapTimes = [];
+    }
+    tapTimes.push(now);
+    if (tapTimes.length > 5) tapTimes.shift();
+    if (tapTimes.length >= 2) {
+      let sum = 0;
+      for (let i = 1; i < tapTimes.length; i++) {
+        sum += tapTimes[i] - tapTimes[i - 1];
+      }
+      const avgMs = sum / (tapTimes.length - 1);
+      const nextBpm = Math.max(90, Math.min(160, Math.round(60000 / avgMs)));
+      bpm = nextBpm;
+      bpmSlider.value = String(nextBpm);
+      bpmValue.textContent = String(nextBpm);
+      beatClock.setBpm(nextBpm);
+    }
+    playHat(1.1);
+  });
+
+  // Subdivision selector (1/4, 1/8, 1/16, 1/8T)
+  document.querySelectorAll('[data-subdiv]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-subdiv]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      beatClock.setSubdivision(Number(btn.dataset.subdiv));
+    });
   });
 
   document.querySelectorAll('[data-theme]').forEach((btn) => {

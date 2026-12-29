@@ -111,6 +111,15 @@
   let beatPulsePhase = 0;
   let syncStreak = 0;
 
+  // Chargeable Bass Pulse state
+  const charge = {
+    active: false,
+    level: 0,       // 0..1
+    maxTime: 1.15,  // seconds to reach full charge
+    osc: null,
+    gain: null,
+  };
+
   function getMusicalBeats() {
     return (beatClock.bar - 1) * beatClock.beatsPerBar + beatClock.beat + beatClock.beatPhase;
   }
@@ -903,6 +912,35 @@
       }
     });
 
+    // Advance chargeable bass pulse while holding B / Blast button
+    if (charge.active) {
+      charge.level = Math.min(1, charge.level + dt / charge.maxTime);
+      hero.mood = 'hype';
+      hero.moodTimer = 0.15;
+      // Anticipation squash while charging
+      hero.squashX = 1 + charge.level * 0.24 + Math.sin(totalTime * 42) * 0.04;
+      hero.squashY = 1 - charge.level * 0.22 - Math.sin(totalTime * 42) * 0.04;
+      if (charge.osc && charge.gain && audioCtx) {
+        const freq = 90 + charge.level * 420;
+        charge.osc.frequency.setTargetAtTime(freq, audioCtx.currentTime, 0.03);
+        charge.gain.gain.setTargetAtTime(0.08 + charge.level * 0.14, audioCtx.currentTime, 0.03);
+      }
+      if (Math.random() < 0.45 + charge.level * 0.4) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 34 + (1 - charge.level) * 26;
+        particles.push({
+          x: hero.x + Math.cos(ang) * dist,
+          y: hero.y + Math.sin(ang) * dist,
+          vx: -Math.cos(ang) * 140,
+          vy: -Math.sin(ang) * 140,
+          life: 0.22,
+          age: 0,
+          size: 2.5 + charge.level * 2,
+          color: charge.level >= 0.82 ? theme.c : theme.b,
+        });
+      }
+    }
+
     // Update shockwaves & apply physical impulses
     for (let i = shockwaves.length - 1; i >= 0; i--) {
       const sw = shockwaves[i];
@@ -1436,6 +1474,22 @@
     ctx.stroke();
     ctx.restore();
 
+    // Charge Arc Gauge around hero while charging
+    if (charge.active && charge.level > 0.01) {
+      const gaugeR = hero.radius + 14;
+      const sweet = charge.level >= 0.82;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(hero.x, hero.y, gaugeR, -Math.PI * 0.5, -Math.PI * 0.5 + charge.level * Math.PI * 2);
+      ctx.strokeStyle = sweet ? theme.c : theme.a;
+      ctx.lineWidth = sweet ? 5 : 3.5;
+      ctx.lineCap = 'round';
+      ctx.shadowColor = sweet ? theme.c : theme.a;
+      ctx.shadowBlur = sweet ? 18 : 10;
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Motion trail
     for (let i = hero.trail.length - 1; i >= 0; i--) {
       const pt = hero.trail[i];
@@ -1899,23 +1953,76 @@
   // ---------- Input & UI Bindings ----------
   window.addEventListener('resize', resize);
 
-  function triggerHeroBlast() {
+  function startCharge() {
+    if (charge.active) return;
+    charge.active = true;
+    charge.level = 0.05;
+    if (audioPlaying && audioCtx) {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(95, audioCtx.currentTime);
+      gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+      const lp = audioCtx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 900;
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(boostFilter);
+      osc.start();
+      charge.osc = osc;
+      charge.gain = gain;
+    }
+  }
+
+  function releaseCharge() {
+    if (!charge.active) return;
+    const lvl = charge.level;
+    charge.active = false;
+    charge.level = 0;
+
+    if (charge.osc) {
+      try {
+        charge.osc.stop();
+        charge.osc.disconnect();
+      } catch (_) {}
+      charge.osc = null;
+      charge.gain = null;
+    }
+
     const theme = THEMES[themeKey];
     const onBeat = isOnBeat(0.24);
+    const overdrive = lvl >= 0.82 && onBeat;
     updateSyncStreak(onBeat);
-    const origin = { x: stages[1].x, y: stages[1].y - 10 };
-    spawnShockwave(origin.x, origin.y, onBeat ? theme.c : theme.a, Math.min(width, height) * (onBeat ? 0.68 : 0.58), 5, {
-      isPhysical: true,
-      intensity: onBeat ? 1.55 : 1.25,
-      force: onBeat ? 690 : 610,
-      alpha: 0.95,
-    });
-    if (onBeat) {
-      spawnReaction('PERFECT BLAST!', hero.x, hero.y - 44, theme.c);
+    if (overdrive) {
+      syncStreak++;
+      if (syncStreakEl) syncStreakEl.textContent = `×${syncStreak}`;
     }
-    spawnParticles(origin.x, origin.y, theme.c, onBeat ? 26 : 18, 260);
-    screenShake = Math.max(screenShake, onBeat ? 12 : 9);
-    playKick(onBeat ? 1.4 : 1.2);
+
+    const radius = Math.min(width, height) * (0.28 + lvl * 0.52);
+    const force = 340 + lvl * 560 + (onBeat ? 110 : 0);
+    const intensity = 0.72 + lvl * 1.15 + (overdrive ? 0.35 : 0);
+    const color = overdrive ? theme.c : onBeat ? theme.b : theme.a;
+
+    spawnShockwave(hero.x, hero.y, color, radius, 3 + lvl * 4, {
+      isPhysical: true,
+      intensity,
+      force,
+      alpha: 0.96,
+    });
+    spawnParticles(hero.x, hero.y, color, Math.round(12 + lvl * 24), 190 + lvl * 180);
+    screenShake = Math.max(screenShake, 4 + lvl * 12);
+    applySquash(0.68, 1.44, -2.5, 3.8);
+
+    const label = overdrive
+      ? 'OVERDRIVE!'
+      : onBeat && lvl >= 0.45
+      ? 'PERFECT BLAST!'
+      : lvl >= 0.8
+      ? 'MEGA PULSE!'
+      : 'PULSE!';
+    spawnReaction(label, hero.x, hero.y - 44, color);
+    playKick(0.85 + lvl * 0.75);
   }
 
   window.addEventListener('keydown', (e) => {
@@ -1926,12 +2033,23 @@
       keys.jump = true;
     }
     if (e.code === 'KeyB' && !e.repeat) {
-      triggerHeroBlast();
+      startCharge();
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+    if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') keys.jump = false;
+    if (e.code === 'KeyB') {
+      releaseCharge();
     }
   });
 
   if (blastBtn) {
-    blastBtn.addEventListener('click', triggerHeroBlast);
+    blastBtn.addEventListener('pointerdown', startCharge);
+    blastBtn.addEventListener('pointerup', releaseCharge);
+    blastBtn.addEventListener('pointerleave', releaseCharge);
   }
 
   window.addEventListener('keyup', (e) => {
